@@ -1,2210 +1,1118 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bainbridge Island Road Quiz</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'Segoe UI', system-ui, sans-serif;
-      background: #12151c;
-      color: #dde1ea;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    #header {
-      background: #1a1f2e;
-      border-bottom: 2px solid #2a3050;
-      padding: 10px 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-shrink: 0;
-      gap: 12px;
-    }
-    #header h1 {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: #e05252;
-      letter-spacing: 0.5px;
-      white-space: nowrap;
-    }
-    #header-stats { font-size: 0.82rem; color: #7a8299; }
-    #main { flex: 1; display: flex; overflow: hidden; }
-    #map { flex: 1; min-width: 0; position: relative; }
-    #map-overlay {
-      display: none;
-      position: absolute;
-      inset: 0;
-      z-index: 1000;
-      cursor: crosshair;
-    }
-    #sidebar {
-      width: 300px;
-      flex-shrink: 0;
-      background: #1a1f2e;
-      border-left: 2px solid #2a3050;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    #sidebar-scroll {
-      flex: 1;
-      overflow-y: auto;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .panel {
-      background: #20273a;
-      border: 1px solid #2a3050;
-      border-radius: 8px;
-      padding: 13px;
-    }
-    .panel-title {
-      font-size: 0.7rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: #5a6380;
-      margin-bottom: 10px;
-    }
-    .score-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-    .score-cell { background: #12151c; border-radius: 6px; padding: 8px 6px; text-align: center; }
-    .score-val { font-size: 1.6rem; font-weight: 700; color: #e05252; line-height: 1; }
-    .score-val.green { color: #4caf50; }
-    .score-lbl { font-size: 0.68rem; color: #5a6380; margin-top: 3px; }
-    #progress-wrap { margin-top: 8px; }
-    #progress-bar-track { height: 6px; background: #12151c; border-radius: 3px; overflow: hidden; }
-    #progress-bar-fill {
-      height: 100%;
-      background: #4caf50;
-      border-radius: 3px;
-      transition: width 0.4s ease;
-      width: 0%;
-    }
-    #progress-label { font-size: 0.7rem; color: #5a6380; margin-top: 4px; text-align: right; }
-    #question-text {
-      font-size: 0.88rem;
-      color: #aab0c4;
-      line-height: 1.5;
-      margin-bottom: 10px;
-      min-height: 2.5em;
-    }
-    #answer-input {
-      width: 100%;
-      background: #12151c;
-      border: 2px solid #2a3050;
-      border-radius: 6px;
-      padding: 9px 11px;
-      color: #dde1ea;
-      font-size: 0.95rem;
-      outline: none;
-      transition: border-color 0.15s;
-      margin-bottom: 7px;
-    }
-    #answer-input:focus      { border-color: #e05252; }
-    #answer-input.state-ok   { border-color: #4caf50; background: #141e14; }
-    #answer-input.state-bad  { border-color: #e05252; background: #1e1414; }
-    #answer-input.state-skip { border-color: #ff9800; background: #1e1a14; }
-    #feedback {
-      font-size: 0.82rem;
-      padding: 7px 9px;
-      border-radius: 5px;
-      margin-bottom: 7px;
-      display: none;
-      line-height: 1.4;
-    }
-    #feedback.fb-ok   { display: block; background: #142014; color: #66bb6a; border: 1px solid #3a6a3a; }
-    #feedback.fb-bad  { display: block; background: #201414; color: #ef5350; border: 1px solid #6a3a3a; }
-    #feedback.fb-skip { display: block; background: #1e1a10; color: #ffa726; border: 1px solid #6a5a2a; }
-    .btn-row { display: flex; gap: 7px; }
-    .btn {
-      flex: 1;
-      padding: 9px 8px;
-      border: none;
-      border-radius: 6px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: opacity 0.15s, transform 0.1s;
-    }
-    .btn:active { transform: scale(0.97); }
-    .btn:hover  { opacity: 0.88; }
-    .btn-primary   { background: #e05252; color: #fff; }
-    .btn-secondary { background: #2a3050; color: #9aa0b8; }
-    .btn-area      { background: #2a3050; color: #ff9800; }
-    .btn-arterial  { background: #2a3050; color: #9aa0b8; }
-    .btn-arterial.active { background: #1a3a2a; color: #4caf50; border: 1px solid #3a7a4a; }
-    .btn-mode.btn-learn.active { background: #1a2a3a; color: #4a90e2; border-color: #3a5a8a; }
-    #arterial-status {
-      display: none;
-      font-size: 0.75rem;
-      color: #4caf50;
-      background: #142014;
-      border: 1px solid #3a6a3a;
-      border-radius: 5px;
-      padding: 5px 8px;
-      margin-top: 7px;
-    }
-    #hint-text { font-size: 0.75rem; color: #3a4060; margin-top: 5px; }
-    #spot-phase-info {
-      font-size: 0.72rem;
-      color: #4a90e2;
-      background: #0f1a2e;
-      border: 1px solid #1a3a6a;
-      border-radius: 4px;
-      padding: 4px 8px;
-      margin-bottom: 8px;
-      display: none;
-    }
-    #learn-submenu { display: none; }
-    #learn-submenu-intro { font-size: 0.82rem; color: #aab0c4; margin-bottom: 10px; line-height: 1.4; }
-    #learn-pick-hint { display: none; font-size: 0.82rem; color: #ff9800; line-height: 1.4; padding: 6px 0; }
-    #arterial-picker { display: none; }
-    #arterial-list { max-height: 200px; overflow-y: auto; border: 1px solid #2a3050; border-radius: 6px; padding: 4px; margin-top: 4px; }
-    .arterial-item { padding: 5px 8px; cursor: pointer; border-radius: 4px; font-size: 0.82rem; color: #c5cde8; margin-bottom: 2px; }
-    .arterial-item:hover { background: #2a3050; color: #fff; }
-    #road-search-input {
-      width: 100%; box-sizing: border-box; padding: 8px 30px 8px 10px; border-radius: 6px;
-      border: 2px solid #2a3050; background: #12151c; color: #dde1ea; font-size: 0.85rem; outline: none;
-      transition: border-color 0.15s;
-    }
-    #road-search-input:focus { border-color: #e05252; }
-    #road-search-clear {
-      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-      background: none; border: none; color: #5a6380; font-size: 1.1rem; line-height: 1;
-      cursor: pointer; padding: 2px 4px;
-    }
-    #road-search-clear:hover { color: #dde1ea; }
-    #road-search-results { max-height: 180px; overflow-y: auto; margin-top: 6px; }
-    #road-search-results::-webkit-scrollbar { width: 4px; }
-    #road-search-results::-webkit-scrollbar-track { background: transparent; }
-    #road-search-results::-webkit-scrollbar-thumb { background: #2a3050; border-radius: 2px; }
-    .search-result-item {
-      padding: 6px 8px; border-radius: 4px; font-size: 0.82rem; color: #c5cde8;
-      cursor: pointer; margin-bottom: 2px; transition: background 0.1s;
-    }
-    .search-result-item:hover, .search-result-item.highlighted-active { background: #2a3050; color: #fff; }
-    #road-search-empty { font-size: 0.78rem; color: #5a6380; padding: 4px 2px; }
-    #station-picker { display: none; }
-    .station-item {
-      padding: 8px 10px; border: 1px solid #2a3050; border-radius: 6px;
-      font-size: 0.82rem; color: #c5cde8; cursor: pointer; transition: all 0.15s; margin-bottom: 6px;
-    }
-    .station-item:hover  { background: #2a3050; }
-    .station-item.active { background: #1a2a3a; color: #4a90e2; border-color: #3a5a8a; }
-    .station-item .station-item-desc { font-size: 0.7rem; color: #5a6380; margin-top: 2px; }
-    .station-item.active .station-item-desc { color: #7a90c0; }
-    #art-sides-select-panel { display: none; margin-top: 6px; }
-    #ass-list { max-height: 200px; overflow-y: auto; border: 1px solid #2a3050; border-radius: 6px; padding: 4px; margin-top: 4px; }
-    .ass-item { padding: 5px 8px; border-radius: 4px; font-size: 0.82rem; color: #c5cde8; margin-bottom: 2px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
-    .ass-item:hover { background: #2a3050; }
-    .ass-item.checked { background: #1a3a2a; color: #4caf50; }
-    #art-sides-select-status { display: none; font-size: 0.75rem; color: #4caf50; padding: 4px 0 2px 2px; }
-    #arterial-sides-status {
-      display: none;
-      font-size: 0.75rem;
-      color: #4caf50;
-      background: #142014;
-      border: 1px solid #3a6a3a;
-      border-radius: 5px;
-      padding: 5px 8px;
-      margin-top: 7px;
-    }
-    #area-status {
-      display: none;
-      font-size: 0.75rem;
-      color: #ff9800;
-      background: #1e1a10;
-      border: 1px solid #6a5a2a;
-      border-radius: 5px;
-      padding: 5px 8px;
-      margin-top: 7px;
-    }
-    #area-drawing-hint {
-      display: none;
-      font-size: 0.75rem;
-      color: #ff9800;
-      margin-top: 5px;
-      text-align: center;
-    }
-    .opt-row { display: flex; gap: 7px; }
-    #road-count-lbl { display: inline; color: #5a6380; font-weight: 400; }
-    #road-list { max-height: 180px; overflow-y: auto; margin-top: 2px; }
-    #road-list::-webkit-scrollbar { width: 4px; }
-    #road-list::-webkit-scrollbar-track { background: transparent; }
-    #road-list::-webkit-scrollbar-thumb { background: #2a3050; border-radius: 2px; }
-    .road-item {
-      font-size: 0.77rem;
-      padding: 3px 0;
-      border-bottom: 1px solid #1a1f2e;
-      color: #4a5070;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .road-item.mastered { color: #4caf50; }
-    #loading {
-      position: fixed;
-      inset: 0;
-      background: #12151c;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 9999;
-      gap: 14px;
-    }
-    .spinner {
-      width: 44px; height: 44px;
-      border: 4px solid #2a3050;
-      border-top-color: #e05252;
-      border-radius: 50%;
-      animation: spin 0.75s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    #loading-msg { color: #5a6380; font-size: 0.9rem; }
-    #loading-sub { color: #3a4060; font-size: 0.78rem; }
-    #sidebar-scroll::-webkit-scrollbar { width: 4px; }
-    #sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
-    #sidebar-scroll::-webkit-scrollbar-thumb { background: #2a3050; border-radius: 2px; }
-    #completion {
-      display: none;
-      background: #142014;
-      border: 1px solid #3a6a3a;
-      border-radius: 7px;
-      padding: 13px;
-      color: #66bb6a;
-      font-size: 0.88rem;
-      line-height: 1.5;
-      text-align: center;
-    }
-    .mode-toggle-row { display: flex; gap: 6px; margin-bottom: 11px; }
-    .btn-mode {
-      flex: 1; padding: 7px 6px; border: 1px solid #2a3050; border-radius: 6px;
-      font-size: 0.75rem; font-weight: 600; cursor: pointer;
-      background: #12151c; color: #5a6380; transition: all 0.15s;
-    }
-    .btn-mode.active { background: #2a3050; color: #dde1ea; border-color: #4a5580; }
-    .btn-mode:hover:not(.active) { color: #9aa0b8; }
-    #find-question { font-size: 0.82rem; color: #7a8299; margin-bottom: 8px; }
-    #find-road-name {
-      font-size: 1.05rem; font-weight: 700; color: #e8eaf0; text-align: center;
-      padding: 10px 8px; margin-bottom: 9px; background: #12151c;
-      border-radius: 6px; letter-spacing: 0.3px; line-height: 1.3;
-    }
-    #find-feedback {
-      font-size: 0.82rem; padding: 7px 9px; border-radius: 5px;
-      margin-bottom: 7px; display: none; line-height: 1.4;
-    }
-    #find-feedback.fb-ok   { display: block; background: #142014; color: #66bb6a; border: 1px solid #3a6a3a; }
-    #find-feedback.fb-bad  { display: block; background: #201414; color: #ef5350; border: 1px solid #6a3a3a; }
-    #find-feedback.fb-skip { display: block; background: #1e1a10; color: #ffa726; border: 1px solid #6a5a2a; }
-    #find-hint { font-size: 0.75rem; color: #3a4060; margin-top: 5px; }
-    #map.find-mode .leaflet-container { cursor: crosshair; }
-    @media (max-width: 680px) { #sidebar { width: 260px; } }
-    @media (max-width: 540px) {
-      #main { flex-direction: column; }
-      #sidebar { width: 100%; border-left: none; border-top: 2px solid #2a3050; max-height: 45vh; }
-      #map { min-height: 200px; }
-    }
-    #known-toast {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #142014;
-      color: #66bb6a;
-      border: 1px solid #3a7a4a;
-      border-radius: 7px;
-      padding: 8px 16px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      opacity: 0;
-      transition: opacity 0.3s;
-      pointer-events: none;
-      z-index: 3000;
-      white-space: nowrap;
-    }
-    #known-status {
-      display: none;
-      font-size: 0.75rem;
-      color: #66bb6a;
-      background: #142014;
-      border: 1px solid #3a6a3a;
-      border-radius: 5px;
-      padding: 5px 8px;
-      margin-top: 7px;
-    }
-    .btn-known { background: #2a3050; color: #9aa0b8; }
-    .btn-known.active { background: #1a3a2a; color: #66bb6a; border: 1px solid #3a7a4a; }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bainbridge Island Road Quiz</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #12151c; --panel: #1a1f2e; --card: #20273a; --line: #2a3050;
+    --text: #dde1ea; --muted: #8a92a9; --dim: #5a6380;
+    --red: #e05252; --green: #4caf50; --orange: #ff9800; --blue: #4a90e2;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* Header */
+  #header {
+    background: var(--panel); border-bottom: 2px solid var(--line);
+    padding: 10px 18px; display: flex; align-items: center; gap: 14px; flex-shrink: 0;
+  }
+  #header h1 { font-size: 1.05rem; font-weight: 700; color: var(--red); letter-spacing: .5px; white-space: nowrap; }
+  #header h1 a { color: inherit; text-decoration: none; }
+  #header h1 span { color: var(--dim); font-weight: 600; }
+  #stats { margin-left: auto; font-size: .85rem; color: var(--muted); white-space: nowrap; }
+  #stats b { color: var(--text); }
+
+  #main { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+  #map { flex: 1; min-width: 0; position: relative; }
+  #map.picking .leaflet-container, #map.picking { cursor: crosshair; }
+
+  /* Floating map search */
+  #map-search { position: absolute; top: 10px; right: 10px; z-index: 1000; width: 240px; }
+  #search-input {
+    width: 100%; padding: 8px 30px 8px 11px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(26,31,46,.95); font-size: .85rem; outline: none; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+  #search-input:focus { border-color: var(--red); }
+  #search-clear {
+    position: absolute; right: 6px; top: 6px; background: none; border: none; color: var(--dim);
+    font-size: 1.1rem; cursor: pointer; padding: 0 4px;
+  }
+  #search-results {
+    margin-top: 4px; background: rgba(26,31,46,.97); border: 1px solid var(--line); border-radius: 8px;
+    max-height: 240px; overflow-y: auto;
+  }
+  #search-results div { padding: 7px 11px; font-size: .82rem; cursor: pointer; }
+  #search-results div:hover, #search-results div.hl { background: var(--line); }
+
+  /* Map banner (instructions while picking / drawing) */
+  #map-banner {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(30,26,16,.95); color: var(--orange); border: 1px solid #6a5a2a; border-radius: 8px;
+    padding: 7px 14px; font-size: .85rem; font-weight: 600; pointer-events: none; white-space: nowrap;
+  }
+  #draw-overlay { position: absolute; inset: 0; z-index: 900; cursor: crosshair; touch-action: none; }
+
+  /* Sidebar */
+  #side {
+    width: 320px; flex-shrink: 0; background: var(--panel); border-left: 2px solid var(--line);
+    overflow-y: auto; padding: 16px;
+  }
+  #side::-webkit-scrollbar { width: 4px; }
+  #side::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+  h2 { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin-bottom: 12px; }
+
+  .field { display: block; margin-bottom: 12px; }
+  .field > span { display: block; font-size: .75rem; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+  select, .text-input {
+    width: 100%; padding: 9px 10px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--bg); font-size: .9rem; outline: none;
+  }
+  select:focus, .text-input:focus { border-color: var(--red); }
+  select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+    background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; cursor: pointer; }
+
+  .seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 3px; }
+  .seg button { flex: 1; border: none; background: none; padding: 7px 6px; border-radius: 5px; cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--dim); }
+  .seg button.on { background: var(--line); color: var(--text); }
+
+  .extra { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 11px; margin: -4px 0 12px; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+  .extra .ok { color: var(--green); }
+  .extra .warn { color: var(--orange); }
+  .link { background: none; border: none; color: var(--blue); cursor: pointer; font-size: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+  .link:hover { color: #7ab0f0; }
+  .link.quiet { color: var(--dim); }
+  .link.quiet:hover { color: var(--muted); }
+
+  #art-list { max-height: 190px; overflow-y: auto; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+  #art-list label { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; color: #c5cde8; }
+  #art-list label.on { color: var(--green); }
+  .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; cursor: pointer; color: #c5cde8; }
+
+  #setup-count { font-size: .8rem; color: var(--dim); text-align: center; margin: 4px 0 8px; min-height: 1.2em; }
+  .btn {
+    display: block; width: 100%; padding: 11px; border: none; border-radius: 8px; cursor: pointer;
+    font-size: .95rem; font-weight: 700; background: var(--red); color: #fff; transition: opacity .15s, transform .1s;
+  }
+  .btn:hover { opacity: .9; } .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .35; cursor: default; transform: none; }
+
+  /* Quiz panel */
+  .quiz-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  #quiz-label { font-size: .78rem; color: var(--muted); line-height: 1.35; }
+  #phase { font-size: .75rem; color: var(--blue); margin-bottom: 6px; min-height: 1em; }
+  .track { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  #bar { height: 100%; width: 0; background: var(--green); transition: width .4s; }
+  #progress-text { font-size: .72rem; color: var(--dim); text-align: right; margin: 4px 0 14px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .prompt { font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
+  #answer {
+    width: 100%; padding: 11px 12px; border-radius: 7px; border: 2px solid var(--line); background: var(--bg);
+    font-size: 1rem; outline: none; transition: border-color .15s;
+  }
+  #answer:focus { border-color: var(--red); }
+  #answer.ok { border-color: var(--green); background: #141e14; }
+  #answer.bad { border-color: var(--red); background: #1e1414; }
+  #answer.skip { border-color: var(--orange); background: #1e1a14; }
+  #find-name { font-size: 1.15rem; font-weight: 700; text-align: center; padding: 12px 8px; background: var(--bg); border-radius: 7px; }
+  .feedback { font-size: .84rem; line-height: 1.4; border-radius: 6px; padding: 7px 9px; margin-top: 9px; }
+  .feedback.ok { background: #142014; color: #66bb6a; border: 1px solid #3a6a3a; }
+  .feedback.bad { background: #201414; color: #ef5350; border: 1px solid #6a3a3a; }
+  .feedback.skip { background: #1e1a10; color: #ffa726; border: 1px solid #6a5a2a; }
+  .feedback:empty { display: none; }
+  .tools { display: flex; gap: 14px; justify-content: center; margin-top: 11px; font-size: .78rem; }
+  .keys { font-size: .7rem; color: #3e4566; text-align: center; margin-top: 7px; }
+
+  #transition { text-align: center; }
+  #transition .big { font-size: 1.6rem; margin-bottom: 4px; }
+  #transition .msg { font-size: .92rem; color: #c5e8c7; margin-bottom: 4px; line-height: 1.4; }
+  #transition .sub { font-size: .8rem; color: var(--muted); margin-bottom: 12px; }
+  #transition .tools { margin-top: 10px; }
+
+  details { margin-top: 16px; }
+  summary { font-size: .75rem; font-weight: 600; color: var(--dim); cursor: pointer; padding: 4px 0; }
+  #road-list { max-height: 220px; overflow-y: auto; margin-top: 6px; }
+  #road-list div { font-size: .78rem; padding: 3px 0; color: #4a5070; border-bottom: 1px solid var(--panel); cursor: pointer; }
+  #road-list div:hover { color: var(--muted); }
+  #road-list div.done { color: var(--green); }
+
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 3000;
+    background: #142014; color: #66bb6a; border: 1px solid #3a7a4a; border-radius: 8px;
+    padding: 8px 16px; font-size: .84rem; font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  #toast.warn { background: #1e1a10; color: #ffa726; border-color: #6a5a2a; }
+
+  .recenter a { font-size: 17px; line-height: 30px !important; font-weight: 700; }
+
+  #loading {
+    position: fixed; inset: 0; background: var(--bg); z-index: 9999;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  }
+  .spinner { width: 44px; height: 44px; border: 4px solid var(--line); border-top-color: var(--red); border-radius: 50%; animation: spin .75s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading-msg { color: var(--dim); font-size: .9rem; }
+  #loading-sub { color: #3a4060; font-size: .78rem; }
+
+  @media (max-width: 640px) {
+    #main { flex-direction: column; }
+    #side { width: 100%; border-left: none; border-top: 2px solid var(--line); max-height: 50vh; padding: 12px; }
+    #map { min-height: 200px; }
+    #map-search { width: calc(100% - 64px); }
+    .keys { display: none; }
+    #header { padding: 8px 12px; }
+  }
+</style>
 </head>
 <body>
 <div id="loading">
   <div class="spinner"></div>
-  <div id="loading-msg">Loading Bainbridge Island road data...</div>
-  <div id="loading-sub">Fetching from OpenStreetMap — this takes a few seconds</div>
+  <div id="loading-msg">Loading Bainbridge Island road data…</div>
+  <div id="loading-sub">This takes a few seconds.</div>
 </div>
+
 <div id="header">
-  <h1>Bainbridge Island Road Quiz</h1>
-  <div id="header-stats"></div>
+  <h1><a href="index.html">BI Roads</a> <span>/ Road Quiz</span></h1>
+  <div id="stats"></div>
 </div>
+
 <div id="main">
   <div id="map">
-    <div id="map-overlay"></div>
-  </div>
-  <div id="sidebar">
-    <div id="sidebar-scroll">
-      <div class="panel">
-        <div class="panel-title">Score</div>
-        <div class="score-grid">
-          <div class="score-cell">
-            <div class="score-val green" id="val-correct">0</div>
-            <div class="score-lbl">Correct</div>
-          </div>
-          <div class="score-cell">
-            <div class="score-val" id="val-total">0</div>
-            <div class="score-lbl">Attempted</div>
-          </div>
-          <div class="score-cell">
-            <div class="score-val" id="val-streak">0</div>
-            <div class="score-lbl">Streak</div>
-          </div>
-          <div class="score-cell">
-            <div class="score-val" id="val-mastered">0</div>
-            <div class="score-lbl" id="lbl-mastered">Mastered</div>
-          </div>
-        </div>
-        <div id="progress-wrap">
-          <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
-          <div id="progress-label">0 of 0 roads mastered</div>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-title">Search Roads</div>
-        <div style="position:relative;">
-          <input id="road-search-input" type="text" placeholder="Type a road name…" autocomplete="off" spellcheck="false" />
-          <button id="road-search-clear" style="display:none;">&times;</button>
-        </div>
-        <div id="road-search-results"></div>
-      </div>
-      <div class="panel">
-        <div class="mode-toggle-row">
-          <button class="btn btn-mode active" id="mode-name-btn">&#9654; Name That Road</button>
-          <button class="btn btn-mode"        id="mode-find-btn">&#9670; Find That Road</button>
-          <button class="btn btn-mode btn-learn" id="mode-learn-btn">&#128218; Learn</button>
-        </div>
-        <div id="name-mode-ui">
-          <div id="spot-phase-info"></div>
-          <div id="question-text">Initializing...</div>
-          <input type="text" id="answer-input" placeholder="Type road name..." autocomplete="off" spellcheck="false" />
-          <div id="feedback"></div>
-          <div class="btn-row">
-            <button class="btn btn-primary"   id="submit-btn">Submit</button>
-            <button class="btn btn-secondary" id="skip-btn" style="display:none">Skip</button>
-            <button class="btn btn-secondary" id="see-name-btn">See Name</button>
-          </div>
-          <div id="hint-text">Press Enter to submit &bull; Shift to reveal &bull; &#8984; mark Known</div>
-        </div>
-        <div id="learn-submenu">
-          <div id="learn-submenu-btns">
-            <div id="learn-submenu-intro">Pick a mode — you'll be quizzed on 5 roads at a time, adding 5 more as you nail each set.</div>
-            <button class="btn btn-secondary" style="margin-top:8px;width:100%" id="learn-station-btn">🚒 Station Shift Review</button>
-            <button class="btn btn-secondary" style="margin-top:6px;width:100%" id="learn-artname-btn">🗺️ Learn Arterials</button>
-            <button class="btn btn-secondary" style="margin-top:6px;width:100%" id="learn-arterial-btn">🛣️ Learn an Arterial's Side Streets</button>
-            <button class="btn btn-secondary" style="margin-top:6px;width:100%" id="learn-pick-btn">🖱️ Pick a Spot</button>
-            <button class="btn btn-secondary" style="margin-top:6px;width:100%" id="learn-random-btn">🎲 Random Spot</button>
-            <button class="btn btn-secondary" style="margin-top:6px;width:100%" id="learn-select-area-btn">◻ Select Area</button>
-            <div style="font-size:0.72rem;color:#5a6380;margin-top:5px;text-align:center;">Hold <strong style="color:#7a84a0">Shift</strong> while dragging to draw your selection box</div>
-          </div>
-          <div id="arterial-picker">
-            <div style="font-size:0.8rem;color:#aab0c4;margin-bottom:6px;">Choose a main road to quiz its side streets:</div>
-            <button id="deep-branch-btn" style="width:100%;margin-bottom:6px;padding:5px 8px;border-radius:5px;border:1px solid #2a3050;background:#1a1f2e;color:#5a6380;cursor:pointer;font-size:0.78rem;font-weight:600;text-align:left;transition:all 0.15s;">🌐 Include Small Streets: OFF</button>
-            <input id="arterial-search" type="text" placeholder="Search arterials…" autocomplete="off" spellcheck="false"
-              style="width:100%;box-sizing:border-box;padding:5px 8px;border-radius:5px;border:1px solid #2a3050;background:#0d1117;color:#c5cde8;font-size:0.82rem;margin-bottom:4px;" />
-            <div id="arterial-list"></div>
-            <button class="btn btn-secondary" style="margin-top:8px;width:100%;font-size:0.78rem" id="arterial-back-btn">← Back</button>
-          </div>
-          <div id="learn-pick-hint">Click anywhere on the map to place your anchor…<br><span style="color:#5a6380;font-size:0.75rem;">Click another mode button to cancel.</span></div>
-          <div id="station-picker">
-            <div style="font-size:0.8rem;color:#aab0c4;margin-bottom:8px;">Pick your station's primary service area:</div>
-            <div id="station-list"></div>
-            <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#5a6380;margin:10px 0 6px;">Road classes</div>
-            <div class="mode-toggle-row" style="margin-bottom:0;">
-              <button class="btn btn-mode active" id="station-tier-arterial-btn">Arterials</button>
-              <button class="btn btn-mode"        id="station-tier-arterial-sec-btn">Arterials + Secondary</button>
-            </div>
-            <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#5a6380;margin:10px 0 6px;">Practice style</div>
-            <div class="mode-toggle-row" style="margin-bottom:0;">
-              <button class="btn btn-mode active" id="station-mode-quiz-btn">📝 Quiz</button>
-              <button class="btn btn-mode"        id="station-mode-cycle-btn">🔁 Continuous Cycle</button>
-            </div>
-            <button class="btn btn-primary" style="margin-top:12px;width:100%" id="station-start-btn" disabled>Start</button>
-            <button class="btn btn-secondary" style="margin-top:8px;width:100%;font-size:0.78rem" id="station-back-btn">← Back</button>
-          </div>
-        </div>
-        <div id="find-mode-ui" style="display:none">
-          <div id="find-question">Click on the map where you think this road is:</div>
-          <div id="find-road-name"></div>
-          <div id="find-feedback"></div>
-          <div class="btn-row">
-            <button class="btn btn-primary"   id="find-next-btn" style="display:none">Next Road</button>
-            <button class="btn btn-secondary" id="find-skip-btn">Skip</button>
-          </div>
-          <div id="find-hint">Click the map &bull; Esc to skip</div>
-        </div>
-      </div>
-      <div id="completion"></div>
-      <div class="panel">
-        <div class="panel-title">Options</div>
-        <div class="opt-row" id="opt-row-zoom-reset">
-          <button class="btn btn-secondary" id="zoom-btn">Zoom to Road</button>
-          <button class="btn btn-secondary" id="reset-btn">Reset Quiz</button>
-        </div>
-        <div class="opt-row" id="opt-row-arterial" style="margin-top:7px;">
-          <button class="btn btn-arterial" id="arterial-btn">&#9654; Arterials Only</button>
-        </div>
-        <div id="arterial-status"></div>
-        <div class="opt-row" id="opt-row-art-sides-select" style="margin-top:7px;">
-          <button class="btn btn-arterial" id="art-sides-select-btn">&#9654; Select Arterials + Sides</button>
-        </div>
-        <div id="art-sides-select-panel">
-          <input id="ass-search" type="text" placeholder="Search arterials…" autocomplete="off" spellcheck="false"
-            style="width:100%;box-sizing:border-box;padding:5px 8px;border-radius:5px;border:1px solid #2a3050;background:#0d1117;color:#c5cde8;font-size:0.82rem;" />
-          <div id="ass-list"></div>
-          <div style="font-size:0.75rem;color:#5a6380;margin:6px 0 2px;"><span id="ass-count">0</span> arterial(s) selected</div>
-          <div class="btn-row" style="margin-top:6px;">
-            <button class="btn btn-secondary" style="font-size:0.78rem" id="ass-cancel-btn">Cancel</button>
-            <button class="btn btn-primary" id="ass-apply-btn">Apply</button>
-          </div>
-        </div>
-        <div id="art-sides-select-status"></div>
-        <div class="opt-row" id="opt-row-area" style="margin-top:7px;">
-          <button class="btn btn-area"      id="area-btn">&#9635; Select Area</button>
-          <button class="btn btn-secondary" id="clear-area-btn" style="display:none;">Clear Area</button>
-        </div>
-        <div id="area-drawing-hint">Click &amp; drag on the map to draw a box &bull; Esc to cancel</div>
-        <div id="area-status"></div>
-        <div class="opt-row" id="opt-row-known" style="margin-top:7px;">
-          <button class="btn btn-known" id="known-btn">&#9733; Quiz Known Roads <span id="known-count"></span></button>
-        </div>
-        <div id="known-status"></div>
-      </div>
-      <div class="panel">
-        <div class="panel-title">All Roads <span id="road-count-lbl"></span></div>
-        <div id="road-list"></div>
-      </div>
+    <div id="draw-overlay" hidden></div>
+    <div id="map-banner" hidden></div>
+    <div id="map-search">
+      <input id="search-input" type="text" placeholder="Find a road…" autocomplete="off" spellcheck="false" />
+      <button id="search-clear" hidden>&times;</button>
+      <div id="search-results" hidden></div>
     </div>
   </div>
+
+  <aside id="side">
+    <!-- ───────────── SETUP ───────────── -->
+    <section id="setup">
+      <h2>Set up your quiz</h2>
+
+      <label class="field"><span>Study</span>
+        <select id="scope">
+          <option value="island">Whole island</option>
+          <option value="station">A station's district</option>
+          <option value="spot">Roads near a spot</option>
+          <option value="area">An area I draw</option>
+          <option value="sides">Side streets off arterials</option>
+          <option value="known" id="known-opt">My known roads</option>
+        </select>
+      </label>
+
+      <div id="extra-station" class="extra" hidden>
+        <select id="station"></select>
+      </div>
+      <div id="extra-spot" class="extra" hidden></div>
+      <div id="extra-area" class="extra" hidden></div>
+      <div id="extra-sides" class="extra" hidden>
+        <input id="art-search" class="text-input" type="text" placeholder="Search arterials…" autocomplete="off" spellcheck="false" />
+        <div id="art-list"></div>
+        <div style="margin-top:6px;display:flex;justify-content:space-between;">
+          <span id="art-count"></span>
+          <button class="link quiet" id="art-clear">Clear</button>
+        </div>
+        <label class="check-row"><input type="checkbox" id="deep" /> Include smaller streets further in</label>
+      </div>
+      <div id="extra-known" class="extra" hidden></div>
+
+      <label class="field" id="roads-field"><span>Roads</span>
+        <select id="roads">
+          <option value="all">All roads</option>
+          <option value="art">Arterials only</option>
+          <option value="artconn">Arterials + streets that connect</option>
+        </select>
+      </label>
+
+      <div class="field"><span>Quiz type</span>
+        <div class="seg" id="how">
+          <button data-v="name">Name the road</button>
+          <button data-v="find">Find the road</button>
+        </div>
+      </div>
+
+      <label class="field"><span>Pace</span>
+        <select id="pace">
+          <option value="batch">5 at a time, building up</option>
+          <option value="all">All at once</option>
+          <option value="endless">Endless loop (never ends)</option>
+        </select>
+      </label>
+
+      <div id="setup-count"></div>
+      <button class="btn" id="start-btn">Start</button>
+    </section>
+
+    <!-- ───────────── QUIZ ───────────── -->
+    <section id="quiz" hidden>
+      <div class="quiz-top">
+        <div id="quiz-label"></div>
+        <button class="link quiet" id="back-btn">Change&nbsp;setup</button>
+      </div>
+      <div id="phase"></div>
+      <div class="track"><div id="bar"></div></div>
+      <div id="progress-text"></div>
+
+      <div id="ask-name" class="card" hidden>
+        <div class="prompt">What's the road highlighted in red?</div>
+        <input id="answer" type="text" placeholder="Type the road name…" autocomplete="off" spellcheck="false" />
+        <div id="name-fb" class="feedback"></div>
+        <div class="tools">
+          <button class="link quiet" id="reveal-link">Show me</button>
+          <button class="link quiet" id="known-link">☆ Mark as known</button>
+        </div>
+        <div class="keys">Enter = check · Shift or Esc = show me · ⌘ = mark known</div>
+      </div>
+
+      <div id="ask-find" class="card" hidden>
+        <div class="prompt">Click on the map where this road is:</div>
+        <div id="find-name"></div>
+        <div id="find-fb" class="feedback"></div>
+        <div class="tools">
+          <button class="link quiet" id="find-skip-link">Skip</button>
+        </div>
+        <div class="keys" id="find-keys">Esc = skip</div>
+      </div>
+
+      <div id="transition" class="card" hidden></div>
+
+      <details>
+        <summary id="list-summary">Roads in this set</summary>
+        <div id="road-list"></div>
+      </details>
+    </section>
+  </aside>
 </div>
-<div id="known-toast"></div>
+<div id="toast"></div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="roads-bi.js"></script>
 <script>
-const map = L.map('map', { center: [47.640, -122.520], zoom: 12, zoomControl: true });
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  subdomains: 'abc', maxZoom: 19,
-}).addTo(map);
-
-let roadsByName   = {};
-let roadLayers    = {};
-let roadNames     = [];
-let quizQueue     = [];
-let currentRoad   = null;
-let awaitingNext  = false;
-const score = { correct: 0, total: 0, streak: 0 };
-const mastered = new Set();
-
-const KNOWN_ROADS_KEY = 'bainbridge-known-roads';
-const knownRoads = new Set(JSON.parse(localStorage.getItem(KNOWN_ROADS_KEY) || '[]'));
-let knownRoadsOnly = false;
-let _knownToastTimer = null;
-
-let activeRoadNames  = null;
-let activeAreaBounds = null;
-let selectionLayer   = null;
-
-let quizMode       = 'name';  // 'name' | 'find'
-let pendingTimer   = null;
-let findClickMarker = null;
-let findClickLine   = null;
-const FIND_THRESHOLD = 500;   // metres — within this counts as correct
-
-const ARTERIAL_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
-// Roads to always include in the arterials filter regardless of OSM classification
-// Road name aliases: segments whose OSM name matches a key are merged into the value.
-// Use this to fix OSM data quirks where one logical road is split into differently-named ways.
-const ROAD_NAME_ALIASES = {
-  'Fletcher Bay Road NE':           'Fletcher Bay Road',
-  'Fletcher Bay Road Northeast':    'Fletcher Bay Road',
-  'Fletcher Bay Road NW':           'Fletcher Bay Road',
-  'Fletcher Bay Road Northwest':    'Fletcher Bay Road',
-  'NE Fletcher Bay Road':           'Fletcher Bay Road',
-  'Northeast Fletcher Bay Road':    'Fletcher Bay Road',
-  'NW Fletcher Bay Road':           'Fletcher Bay Road',
-  'Northwest Fletcher Bay Road':    'Fletcher Bay Road',
-  'Manitou Beach Drive NE':         'Manitou Beach Drive',
-  'Manitou Beach Drive Northeast':  'Manitou Beach Drive',
-  'NE Manitou Beach Drive':         'Manitou Beach Drive',
-  'Northeast Manitou Beach Drive':  'Manitou Beach Drive',
+/* ════════════════════════════════════════════════════════════════════
+   SITE SETTINGS — the only part that differs between the BI and CKFR versions
+   ════════════════════════════════════════════════════════════════════ */
+const SITE = {
+  center: [47.640, -122.520], zoom: 12,
+  allLabel: 'Whole island',
+  // Live-server fallback, used only if roads-bi.js is missing
+  overpassArea: 'area["name"="Bainbridge Island"]["admin_level"="8"]->.district;',
+  cacheKey: 'bi_roads_compact_v2',
+  knownKey: 'bainbridge-known-roads',          // same key as the old quiz, so saved roads carry over
+  settingsKey: 'biroads-quiz-settings-v2',
 };
 
-// Roads to never show as quizzable arterials regardless of OSM classification
-const ARTERIAL_EXCLUDE = new Set([
-  'Ferry Terminal',
-]);
-
+// Merge OSM segments whose names differ but are really one road.
+const ROAD_NAME_ALIASES = {
+  'Fletcher Bay Road NE': 'Fletcher Bay Road', 'Fletcher Bay Road Northeast': 'Fletcher Bay Road',
+  'Fletcher Bay Road NW': 'Fletcher Bay Road', 'Fletcher Bay Road Northwest': 'Fletcher Bay Road',
+  'NE Fletcher Bay Road': 'Fletcher Bay Road', 'Northeast Fletcher Bay Road': 'Fletcher Bay Road',
+  'NW Fletcher Bay Road': 'Fletcher Bay Road', 'Northwest Fletcher Bay Road': 'Fletcher Bay Road',
+  'Manitou Beach Drive NE': 'Manitou Beach Drive', 'Manitou Beach Drive Northeast': 'Manitou Beach Drive',
+  'NE Manitou Beach Drive': 'Manitou Beach Drive', 'Northeast Manitou Beach Drive': 'Manitou Beach Drive',
+};
+// Roads never treated as arterials, and roads always treated as arterials.
+const ARTERIAL_EXCLUDE = new Set(['Ferry Terminal']);
 const NAMED_ARTERIALS = new Set([
-  'Northeast Winther Road',
-  'Northeast Lovegreen Road',
-  'Northeast Roberts Road',
-  'Northeast Torvanger Road',
-  'Toe Jam Hill Road Northeast',
-  'Northeast South Beach Drive',
-  'Hansen Road Northeast',
-  'Parfitt Way Southwest',
-  'Lovell Avenue Northwest',
-  'Weaver Road Northwest',
+  'Northeast Winther Road', 'Northeast Lovegreen Road', 'Northeast Roberts Road',
+  'Northeast Torvanger Road', 'Toe Jam Hill Road Northeast', 'Northeast South Beach Drive',
+  'Hansen Road Northeast', 'Parfitt Way Southwest', 'Lovell Avenue Northwest', 'Weaver Road Northwest',
 ]);
-let arterialRoadNames    = [];
-let arterialAndSideNames = [];
-let roadHighwayTypes     = {};
-let arterialOnly         = false;
-let arterialAndSides     = false;
-let learnRevealed     = false;
 
-// Station Shift Review — rough lat/lon bands for each station's primary service area.
-// These are approximate rectangles (not traced boundaries) built from the cross-streets
-// the crew uses to describe coverage; nudge the bounds below if a road lands on the wrong side.
+// Approximate rectangles for each station's primary service area.
+// Leave this list empty to hide the "A station's district" option.
 const STATION_ZONES = [
-  {
-    id: 'station23', label: 'Station 23 — North Island',
-    desc: 'North of/including Koura, Valley & Tolo Rd',
-    bounds: { south: 47.652, north: 47.740, west: -122.610, east: -122.420 },
-  },
-  {
-    id: 'station21', label: 'Station 21 — Central Island',
-    desc: 'Between Stations 23 and 22',
-    bounds: { south: 47.617, north: 47.652, west: -122.610, east: -122.420 },
-  },
-  {
-    id: 'station22', label: 'Station 22 — South Island',
-    desc: 'Vincent, Bucklin Hill, Eagle Harbor & south',
-    bounds: { south: 47.565, north: 47.617, west: -122.610, east: -122.420 },
-  },
+  { id: 'station23', label: 'Station 23 — North Island', desc: 'North of / including Koura, Valley & Tolo Rd',
+    bounds: { south: 47.652, north: 47.740, west: -122.610, east: -122.420 } },
+  { id: 'station21', label: 'Station 21 — Central Island', desc: 'Between Stations 23 and 22',
+    bounds: { south: 47.617, north: 47.652, west: -122.610, east: -122.420 } },
+  { id: 'station22', label: 'Station 22 — South Island', desc: 'Vincent, Bucklin Hill, Eagle Harbor & south',
+    bounds: { south: 47.565, north: 47.617, west: -122.610, east: -122.420 } },
 ];
-// "Arterials" tier = motorway/trunk/primary/secondary (+ named overrides).
-// "+ Secondary" tier = those roads PLUS every road that intersects one of them.
-const STATION_ARTERIAL_HWY_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary']);
-let stationZone = null;              // element of STATION_ZONES, or null until picked
-let stationTier = 'arterial';        // 'arterial' | 'arterial_secondary'
-let stationSub  = 'quiz';            // 'quiz' | 'cycle'
-let stationArterialNames          = [];
-let stationArterialSecondaryNames = [];
 
-// Spot (5+5+5) batch-mode state
-const SPOT_BATCH_SZ  = 5;
-let spotAnchor       = null;    // { lat, lon } — the chosen or random anchor point
-let spotMarker       = null;    // Leaflet marker shown on map
-let spotSortedRoads  = [];      // roads sorted closest-first from anchor
-let spotOffset       = 0;       // how many roads introduced so far
-let spotPhase        = 'first-batch';  // 'first-batch' | 'batch' | 'review'
-let spotDistances    = {};      // road name → squared-degree distance to anchor
-let _spotPickHandler = null;    // pending map click listener for pick-a-spot mode
+/* ════════════════════════════════════════════════════════════════════
+   CONFIG
+   ════════════════════════════════════════════════════════════════════ */
+const BATCH = 5;
+const FIND_THRESHOLD = 500; // metres — a click this close counts as correct
 
-// Arterial (5+5+5) batch-mode state
-const ART_BATCH_SZ = 5;
-let artName        = null;  // selected arterial road name
-let artRoads       = [];    // branch roads sorted alphabetically
-let artOffset      = 0;     // how many branch roads introduced so far
-let artPhase       = 'first-batch'; // 'first-batch' | 'batch' | 'review'
-let nodeToRoads    = {};    // nodeId → Set<roadName>
-let roadNodeIds    = {};    // roadName → Set<nodeId>
-let deepBranch     = false; // when true, flood-fill to small streets too
+const ARTERIAL_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+// Station mode uses a stricter "arterial" (no tertiary), matching the old Station Shift Review.
+const STATION_ARTERIAL_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary']);
 
-// Learn-Arterials (5+5+5) batch-mode state
-const ARTNAME_BATCH_SZ = 5;
-let artNameRoads  = [];      // shuffled arterial road names
-let artNameOffset = 0;
-let artNamePhase  = 'first-batch';
-
-// Select-arterials side-street filter state (Name That Road review mode)
-let artSidesSelected = null; // null = inactive, Set<string> = chosen arterials
-
-const STYLE_DEFAULT  = { color: '#5577aa', weight: 2.5, opacity: 0.6 };
-const STYLE_ACTIVE   = { color: '#e05252', weight: 6,   opacity: 1   };
-const STYLE_CORRECT  = { color: '#4caf50', weight: 6,   opacity: 1   };
-const STYLE_SKIP     = { color: '#ff9800', weight: 5,   opacity: 1   };
-const STYLE_AREA_BOX    = { color: '#ff9800', weight: 2, dashArray: '6 4', fillColor: '#ff9800', fillOpacity: 0.07, interactive: false };
-const STYLE_ARTERIAL_HL = { color: '#ff9800', weight: 6, opacity: 0.9 };
-const STYLE_SEARCH      = { color: '#ffeb3b', weight: 6, opacity: 1, dashArray: '4 4' };
+const STYLE = {
+  base:    { color: '#5577aa', weight: 2.5, opacity: 0.7 },
+  faint:   { color: '#8a96b0', weight: 2,   opacity: 0.45 },
+  inSet:   { color: '#3b6fd0', weight: 3,   opacity: 0.9 },
+  active:  { color: '#e05252', weight: 6,   opacity: 1 },
+  correct: { color: '#4caf50', weight: 6,   opacity: 1 },
+  missed:  { color: '#ff9800', weight: 5,   opacity: 1 },
+  arterial:{ color: '#ff9800', weight: 6,   opacity: 0.9 },
+  search:  { color: '#e0b800', weight: 6,   opacity: 1, dashArray: '4 4' },
+  box:     { color: '#ff9800', weight: 2, dashArray: '6 4', fillColor: '#ff9800', fillOpacity: 0.07, interactive: false },
+};
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
 ];
+const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
-const CACHE_KEY     = 'bi_roads_v1';
-const CACHE_MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
+/* ════════════════════════════════════════════════════════════════════
+   STATE
+   ════════════════════════════════════════════════════════════════════ */
+const $ = id => document.getElementById(id);
+const map = L.map('map', { center: SITE.center, zoom: SITE.zoom, maxZoom: 18 });
+// Esri light-gray base map: free, no key needed, works when opened as a file, and has no street labels
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  maxNativeZoom: 16, maxZoom: 18,
+}).addTo(map);
 
-async function fetchRoads() {
-  const msgEl = document.getElementById('loading-msg');
-  const subEl = document.getElementById('loading-sub');
+let roadsByName = {}, roadLayers = {}, roadNames = [], roadTypes = {};
+let nodeToRoads = {}, roadNodes = {};
+let arterialSet = new Set(), arterialConnSet = new Set();
+let stationArtSet = new Set(), stationArtConnSet = new Set();
+const knownRoads = new Set(JSON.parse(localStorage.getItem(SITE.knownKey) || '[]'));
 
-  // Serve from cache if fresh
+const settings = Object.assign({
+  scope: 'island', station: STATION_ZONES[0]?.id, roads: 'all', how: 'name', pace: 'all',
+  arterials: [], deep: false,
+}, JSON.parse(localStorage.getItem(SITE.settingsKey) || '{}'));
+let spot = null, area = null;        // not remembered between visits
+let spotMarker = null, areaRect = null, stationRect = null;
+
+let S = null;                        // the running quiz session
+let current = null;                  // road currently being asked
+let waiting = false;                 // answered, waiting for auto-advance
+let revealed = false;
+let pending = null;                  // auto-advance timer
+let findMarks = [];
+let searched = null;
+
+/* ════════════════════════════════════════════════════════════════════
+   DATA
+   Road data comes from the roads-*.js file saved next to this page.
+   The live OpenStreetMap servers are only a fallback if that file is missing.
+   Compact form: { w: [[name, highway, [nodeIds…]], …], n: { id: [lat, lon] } }
+   ════════════════════════════════════════════════════════════════════ */
+function compact(data) {
+  const w = [], n = {};
+  for (const el of data.elements) {
+    if (el.type === 'node') n[el.id] = [+el.lat.toFixed(5), +el.lon.toFixed(5)];
+    else if (el.type === 'way' && el.tags?.name) w.push([el.tags.name, el.tags.highway, el.nodes]);
+  }
+  return { w, n };
+}
+
+async function loadRoadData() {
+  if (window.ROAD_DATA) return window.ROAD_DATA;
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = localStorage.getItem(SITE.cacheKey);
     if (raw) {
       const { ts, data } = JSON.parse(raw);
-      if (Date.now() - ts < CACHE_MAX_AGE) {
-        subEl.textContent = 'Using cached map data…';
-        return data;
-      }
+      if (Date.now() - ts < CACHE_MAX_AGE) return data;
     }
   } catch (_) {}
-
-  const query = `
-[out:json][timeout:90];
-area["name"="Bainbridge Island"]["admin_level"="8"]->.bi;
-(
-  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|road)$"]
-     ["name"]
-     (area.bi);
-);
-out body;
->;
-out skel qt;`.trim();
-
-  for (let attempt = 0; attempt < OVERPASS_ENDPOINTS.length; attempt++) {
-    const endpoint = OVERPASS_ENDPOINTS[attempt];
-    if (attempt > 0) {
-      msgEl.textContent = `Trying mirror server ${attempt + 1} of ${OVERPASS_ENDPOINTS.length}…`;
-      subEl.textContent = 'Main server busy — switching to backup';
-      await new Promise(res => setTimeout(res, 1500));
+  $('loading-sub').textContent = 'Fetching from OpenStreetMap. This can take a while.';
+  const query = `[out:json][timeout:90];${SITE.overpassArea}
+(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|road)$"]["name"](area.district););
+out body;>;out skel qt;`;
+  for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
+    if (i > 0) {
+      $('loading-msg').textContent = `Trying backup server ${i + 1} of ${OVERPASS_ENDPOINTS.length}…`;
+      await new Promise(r => setTimeout(r, 1500));
     }
     try {
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: query,
-        signal: AbortSignal.timeout(60_000),
+      const resp = await fetch(OVERPASS_ENDPOINTS[i], {
+        method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: query, signal: AbortSignal.timeout(100000),
       });
-      if (resp.status === 429 || resp.status === 504) continue;
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} from Overpass API`);
-      const data = await resp.json();
-      // Cache for next visit
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} from Overpass`);
+      const raw = await resp.json();
+      // A blocked or broken server can answer "OK" with no roads in it, so check before trusting it
+      if (!raw.elements?.some(e => e.type === 'way')) throw new Error(raw.error || raw.remark || 'Map server sent back no roads');
+      const data = compact(raw);
+      try { localStorage.setItem(SITE.cacheKey, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
       return data;
-    } catch (e) {
-      if (attempt === OVERPASS_ENDPOINTS.length - 1) throw e;
-    }
+    } catch (e) { if (i === OVERPASS_ENDPOINTS.length - 1) throw new Error('The map data servers are busy. Wait a minute and retry.'); }
   }
-  throw new Error('All Overpass servers are busy — please wait a minute and retry.');
 }
 
-function parseRoads(data) {
-  const nodeMap = {};
-  for (const el of data.elements) {
-    if (el.type === 'node') nodeMap[el.id] = [el.lat, el.lon];
-  }
-  const byName  = {};
-  const hwTypes = {};
-  nodeToRoads = {};
-  roadNodeIds = {};
-  for (const el of data.elements) {
-    if (el.type !== 'way' || !el.tags?.name) continue;
-    const name    = ROAD_NAME_ALIASES[el.tags.name] ?? el.tags.name;
-    const highway = el.tags.highway;
-    const coords  = el.nodes.map(n => nodeMap[n]).filter(Boolean);
+function parseRoads({ w, n }) {
+  for (const [rawName, highway, nodeIds] of w) {
+    const name = ROAD_NAME_ALIASES[rawName] ?? rawName;
+    const coords = nodeIds.map(id => n[id]).filter(Boolean);
     if (coords.length < 2) continue;
-    (byName[name] = byName[name] || []).push(coords);
-    if (!hwTypes[name]) hwTypes[name] = new Set();
-    hwTypes[name].add(highway);
-    // Build node↔road indexes for arterial branch detection
-    if (!roadNodeIds[name]) roadNodeIds[name] = new Set();
-    for (const nodeId of el.nodes) {
-      roadNodeIds[name].add(nodeId);
-      if (!nodeToRoads[nodeId]) nodeToRoads[nodeId] = new Set();
-      nodeToRoads[nodeId].add(name);
+    (roadsByName[name] ||= []).push(coords);
+    (roadTypes[name] ||= new Set()).add(highway);
+    roadNodes[name] ||= new Set();
+    for (const id of nodeIds) {
+      roadNodes[name].add(id);
+      (nodeToRoads[id] ||= new Set()).add(name);
     }
   }
-  roadHighwayTypes = hwTypes;
-  return byName;
+  roadNames = Object.keys(roadsByName).sort();
 }
 
+function neighbours(name) {
+  const out = new Set();
+  for (const id of roadNodes[name] || []) for (const r of nodeToRoads[id] || []) if (r !== name) out.add(r);
+  return out;
+}
+function buildClasses() {
+  const isArt = types => name => !ARTERIAL_EXCLUDE.has(name) &&
+    (NAMED_ARTERIALS.has(name) || [...(roadTypes[name] || [])].some(t => types.has(t)));
+  const withConn = set => { const s = new Set(set); for (const a of set) for (const r of neighbours(a)) s.add(r); return s; };
+  arterialSet = new Set(roadNames.filter(isArt(ARTERIAL_TYPES)));
+  arterialConnSet = withConn(arterialSet);
+  stationArtSet = new Set(roadNames.filter(isArt(STATION_ARTERIAL_TYPES)));
+  stationArtConnSet = withConn(stationArtSet);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   MAP HELPERS
+   ════════════════════════════════════════════════════════════════════ */
 function renderRoads() {
-  for (const [name, segments] of Object.entries(roadsByName)) {
-    const lines = segments.map(coords => L.polyline(coords, { ...STYLE_DEFAULT }));
-    roadLayers[name] = L.featureGroup(lines).addTo(map);
+  for (const [name, segs] of Object.entries(roadsByName)) {
+    const layer = L.featureGroup(segs.map(c => L.polyline(c, { ...STYLE.base }))).addTo(map);
+    layer.on('click', e => onRoadClick(name, e));
+    roadLayers[name] = layer;
   }
 }
-function setRoadStyle(name, style) { roadLayers[name]?.eachLayer(l => l.setStyle(style)); }
-function zoomToRoad(name) {
-  const layer = roadLayers[name];
-  if (!layer) return;
-  try {
-    const bounds = layer.getBounds();
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [90, 90], maxZoom: 15 });
-  } catch (_) {}
+function styleRoad(name, style, front) {
+  const l = roadLayers[name]; if (!l) return;
+  l.eachLayer(p => p.setStyle(style));
+  if (front) l.eachLayer(p => p.bringToFront());
 }
-
-function filterRoadsInBounds(bounds) {
-  return roadNames.filter(name =>
-    roadsByName[name].some(seg => seg.some(([lat, lon]) => bounds.contains(L.latLng(lat, lon))))
-  );
+function zoomTo(name) {
+  const l = roadLayers[name]; if (!l) return;
+  const b = l.getBounds(); if (b.isValid()) map.fitBounds(b, { padding: [80, 80], maxZoom: 15 });
 }
-
-function enterSelectionMode() {
-  const overlay = document.getElementById('map-overlay');
-  const hint    = document.getElementById('area-drawing-hint');
-  const areaBtn = document.getElementById('area-btn');
-  overlay.style.display = 'block';
-  hint.style.display    = 'block';
-  areaBtn.textContent   = 'Drawing…';
-  let drawStart = null, drawing = false;
-  function onEsc(e) { if (e.key === 'Escape') cancelDraw(); }
-  function cancelDraw() {
-    overlay.style.display = 'none'; hint.style.display = 'none';
-    areaBtn.textContent = '◻ Select Area';
-    overlay.onmousedown = overlay.onmousemove = overlay.onmouseup = null;
-    document.removeEventListener('keydown', onEsc);
-    if (drawing && !activeAreaBounds && selectionLayer) { map.removeLayer(selectionLayer); selectionLayer = null; }
-    drawing = false;
+function boundsOf(names) {
+  const b = L.latLngBounds([]);
+  for (const n of names) { const l = roadLayers[n]; if (l) b.extend(l.getBounds()); }
+  return b;
+}
+function roadsIn(bounds) {
+  return roadNames.filter(n => roadsByName[n].some(seg => seg.some(([la, lo]) => bounds.contains([la, lo]))));
+}
+function metresTo(name, latlng) {
+  let best = Infinity, pt = null;
+  for (const seg of roadsByName[name]) for (const [la, lo] of seg) {
+    const d = latlng.distanceTo([la, lo]); if (d < best) { best = d; pt = L.latLng(la, lo); }
   }
-  document.addEventListener('keydown', onEsc);
-  overlay.onmousedown = (e) => {
-    drawing = true;
-    const rect = overlay.getBoundingClientRect();
-    drawStart = map.containerPointToLatLng(L.point(e.clientX - rect.left, e.clientY - rect.top));
-    if (selectionLayer) { map.removeLayer(selectionLayer); selectionLayer = null; }
-    selectionLayer = L.rectangle([drawStart, drawStart], STYLE_AREA_BOX).addTo(map);
-    overlay.onmousemove = (e2) => {
-      const r = overlay.getBoundingClientRect();
-      selectionLayer.setBounds(L.latLngBounds(drawStart, map.containerPointToLatLng(L.point(e2.clientX - r.left, e2.clientY - r.top))));
-    };
-    overlay.onmouseup = (e2) => {
-      overlay.onmousemove = overlay.onmouseup = null;
-      overlay.style.display = 'none'; hint.style.display = 'none';
-      areaBtn.textContent = '◻ Select Area';
-      document.removeEventListener('keydown', onEsc);
-      drawing = false;
-      const r      = overlay.getBoundingClientRect();
-      const endPt  = map.containerPointToLatLng(L.point(e2.clientX - r.left, e2.clientY - r.top));
-      const bounds = L.latLngBounds(drawStart, endPt);
-      if (Math.abs(bounds.getNorth() - bounds.getSouth()) < 0.001 &&
-          Math.abs(bounds.getEast()  - bounds.getWest())  < 0.001) {
-        if (selectionLayer) { map.removeLayer(selectionLayer); selectionLayer = null; }
-        return;
-      }
-      const filtered = filterRoadsInBounds(bounds);
-      if (filtered.length === 0) {
-        alert('No roads found in that area — try a larger selection.');
-        if (selectionLayer) { map.removeLayer(selectionLayer); selectionLayer = null; }
-        return;
-      }
-      activeAreaBounds = bounds; activeRoadNames = filtered;
-      document.getElementById('clear-area-btn').style.display = '';
-      document.getElementById('area-status').style.display    = 'block';
-      updateAreaStatus(); updateRoadCountLabel(); startQuiz();
-    };
-  };
+  return { d: best, pt };
 }
+function clearFindMarks() { findMarks.forEach(m => map.removeLayer(m)); findMarks = []; }
+function zoneBounds(z) { const b = z.bounds; return L.latLngBounds([b.south, b.west], [b.north, b.east]); }
 
-function clearAreaSelection() {
-  activeAreaBounds = activeRoadNames = null;
-  if (selectionLayer) { map.removeLayer(selectionLayer); selectionLayer = null; }
-  document.getElementById('clear-area-btn').style.display = 'none';
-  document.getElementById('area-status').style.display    = 'none';
-  document.getElementById('area-status').textContent      = '';
-  updateRoadCountLabel(); startQuiz();
-}
-
-function updateAreaStatus() {
-  const el = document.getElementById('area-status');
-  if (!activeRoadNames) { el.style.display = 'none'; return; }
-  const s = arterialOnly ? new Set(arterialRoadNames) : arterialAndSides ? new Set(arterialAndSideNames) : null;
-  const visible = s ? activeRoadNames.filter(n => s.has(n)) : activeRoadNames;
-  const suffix = arterialOnly ? ' (arterials)' : arterialAndSides ? ' (arterials + sides)' : '';
-  el.textContent = `Area filter: ${visible.length} road${visible.length !== 1 ? 's' : ''}` + suffix;
-}
-
-function clearArtSidesSelect() {
-  artSidesSelected = null;
-  const btn = document.getElementById('art-sides-select-btn');
-  btn.classList.remove('active'); btn.textContent = '▶ Select Arterials + Sides';
-  document.getElementById('art-sides-select-panel').style.display  = 'none';
-  document.getElementById('art-sides-select-status').style.display = 'none';
-}
-
-function toggleArterial() {
-  arterialOnly = !arterialOnly;
-  if (arterialOnly && artSidesSelected) clearArtSidesSelect();
-  const btn = document.getElementById('arterial-btn'), status = document.getElementById('arterial-status');
-  if (arterialOnly) {
-    btn.classList.add('active'); btn.textContent = '▶ Arterials Only ✓';
-    status.style.display = 'block';
-    status.textContent = `${arterialRoadNames.length} arterial road${arterialRoadNames.length !== 1 ? 's' : ''} (primary, secondary, tertiary…)`;
-  } else {
-    btn.classList.remove('active'); btn.textContent = '▶ Arterials Only'; status.style.display = 'none';
-  }
-  updateAreaStatus(); updateRoadCountLabel(); startQuiz();
-}
-
-function toggleArterialAndSides() {
-  arterialAndSides = !arterialAndSides;
-  if (arterialAndSides && arterialOnly) {
-    arterialOnly = false;
-    const ab = document.getElementById('arterial-btn'), as_ = document.getElementById('arterial-status');
-    ab.classList.remove('active'); ab.textContent = '▶ Arterials Only'; as_.style.display = 'none';
-  }
-  if (arterialAndSides && artSidesSelected) clearArtSidesSelect();
-  const btn = document.getElementById('arterial-sides-btn'), status = document.getElementById('arterial-sides-status');
-  if (arterialAndSides) {
-    btn.classList.add('active'); btn.textContent = '▶ Arterials + Side Streets ✓';
-    status.style.display = 'block';
-    status.textContent = `${arterialAndSideNames.length} road${arterialAndSideNames.length !== 1 ? 's' : ''} (arterials + connected side streets)`;
-  } else {
-    btn.classList.remove('active'); btn.textContent = '▶ Arterials + Side Streets'; status.style.display = 'none';
-  }
-  updateAreaStatus(); updateRoadCountLabel(); startQuiz();
-}
-
-function distanceToRoad(name, clickLatLng) {
-  let min = Infinity;
-  for (const seg of roadsByName[name]) {
-    for (const [lat, lon] of seg) {
-      const d = clickLatLng.distanceTo(L.latLng(lat, lon));
-      if (d < min) min = d;
-    }
-  }
-  return min;
-}
-
-function nearestRoadNode(name, clickLatLng) {
-  let best = null, min = Infinity;
-  for (const seg of roadsByName[name]) {
-    for (const [lat, lon] of seg) {
-      const d = clickLatLng.distanceTo(L.latLng(lat, lon));
-      if (d < min) { min = d; best = L.latLng(lat, lon); }
-    }
-  }
-  return best;
-}
-
-function clearFindMarkers() {
-  if (findClickMarker) { map.removeLayer(findClickMarker); findClickMarker = null; }
-  if (findClickLine)   { map.removeLayer(findClickLine);   findClickLine   = null; }
-}
-
-function startFindClick() { map.on('click',  handleFindClick); }
-function stopFindClick()  { map.off('click', handleFindClick); }
-
-function setMode(mode) {
-  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-  stopFindClick();
-  clearFindMarkers();
-  if (currentRoad) setRoadStyle(currentRoad, STYLE_DEFAULT);
-
-  // Cancel any pending spot-pick click listener
-  if (_spotPickHandler) {
-    map.off('click', _spotPickHandler); _spotPickHandler = null;
-    document.getElementById('learn-submenu-btns').style.display = '';
-    document.getElementById('learn-pick-hint').style.display    = 'none';
-  }
-  // Remove spot marker when leaving spot mode
-  if (quizMode === 'spot' && mode !== 'spot') {
-    if (spotMarker) { map.removeLayer(spotMarker); spotMarker = null; }
-  }
-  // Remove arterial highlight when leaving arterial mode
-  if (quizMode === 'arterial' && mode !== 'arterial') {
-    if (artName) { setRoadStyle(artName, STYLE_DEFAULT); }
-  }
-
-  quizMode = mode;
-  const isSpot    = mode === 'spot';
-  const isArt     = mode === 'arterial';
-  const isArtName = mode === 'artname';
-  const isStation = mode === 'station';
-  const isLearnGW = mode === 'learn'; // gateway sub-menu, no active quiz
-
-  document.getElementById('name-mode-ui').style.display   = (mode === 'name' || isSpot || isArt || isArtName || isStation) ? '' : 'none';
-  document.getElementById('find-mode-ui').style.display   = mode === 'find'  ? '' : 'none';
-  document.getElementById('learn-submenu').style.display  = isLearnGW        ? 'block' : 'none';
-  document.getElementById('mode-name-btn').classList.toggle('active', mode === 'name');
-  document.getElementById('mode-find-btn').classList.toggle('active', mode === 'find');
-  document.getElementById('mode-learn-btn').classList.toggle('active', isLearnGW || isSpot || isArt || isArtName || isStation);
-  document.getElementById('map').classList.toggle('find-mode', mode === 'find');
-  // Hide most options in Learn gateway; keep Select Area visible
-  const learnOnlyRows = ['opt-row-zoom-reset', 'opt-row-arterial', 'opt-row-art-sides-select', 'opt-row-area', 'opt-row-known'];
-  for (const id of learnOnlyRows) document.getElementById(id).style.display = isLearnGW ? 'none' : '';
-  // Station mode has its own area + tier picker — the general-purpose filters below don't apply to it
-  if (isStation) {
-    document.getElementById('opt-row-arterial').style.display         = 'none';
-    document.getElementById('opt-row-art-sides-select').style.display = 'none';
-    document.getElementById('opt-row-area').style.display             = 'none';
-    document.getElementById('opt-row-known').style.display            = 'none';
-  }
-  // Status divs are only shown when filters are active — hide in Learn, restore conditionally
-  document.getElementById('arterial-status').style.display            = (!isLearnGW && arterialOnly)     ? 'block' : 'none';
-  document.getElementById('art-sides-select-status').style.display    = (!isLearnGW && artSidesSelected) ? 'block' : 'none';
-  // Always collapse the picker panel on mode change
-  document.getElementById('art-sides-select-panel').style.display     = 'none';
-
-  document.getElementById('zoom-btn').style.display       = mode === 'find' ? 'none' : '';
-  document.getElementById('skip-btn').style.display       = 'none';
-  document.getElementById('see-name-btn').style.display   = (mode === 'name' || isSpot || isArt || isArtName || isStation) ? '' : 'none';
-  document.getElementById('progress-wrap').style.display  = (isSpot || isArt || isArtName) ? 'none' : '';
-  document.getElementById('lbl-mastered').textContent     = 'Mastered';
-  document.getElementById('hint-text').textContent        = 'Press Enter to submit \u2022 Shift to reveal \u2022 \u2318 mark Known';
-  document.getElementById('spot-phase-info').style.display = (isSpot || isArt || isArtName || isStation) ? '' : 'none';
-  document.getElementById('completion').style.display      = 'none';
-
-  if (isLearnGW) return; // show sub-menu only, quiz starts when user picks
-  if (isStation) updateStationPhaseInfo();
-  startQuiz();
-}
-
-function shuffle(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-function stationTierNames() {
-  return stationTier === 'arterial_secondary' ? stationArterialSecondaryNames : stationArterialNames;
-}
-
-function stationActiveNames() {
-  if (!stationZone) return [];
-  const b = stationZone.bounds;
-  const bounds  = L.latLngBounds([b.south, b.west], [b.north, b.east]);
-  const inZone  = new Set(filterRoadsInBounds(bounds));
-  const tierSet = new Set(stationTierNames());
-  return roadNames.filter(n => inZone.has(n) && tierSet.has(n));
-}
-
-function activeNames() {
-  if (quizMode === 'station') return stationActiveNames();
-  let names = activeRoadNames || roadNames;
-  if (knownRoadsOnly)    { names = names.filter(n => knownRoads.has(n)); }
-  if (arterialOnly)      { const s = new Set(arterialRoadNames);    names = names.filter(n => s.has(n)); }
-  if (arterialAndSides)  { const s = new Set(arterialAndSideNames); names = names.filter(n => s.has(n)); }
-  if (artSidesSelected) {
-    const arterialSet = new Set(arterialRoadNames);
-    const base        = new Set(names);
-    const sides       = new Set();
-    for (const art of artSidesSelected) {
-      for (const nodeId of (roadNodeIds[art] || new Set())) {
-        for (const rn of (nodeToRoads[nodeId] || new Set())) {
-          if (rn !== art && base.has(rn) && !arterialSet.has(rn)) sides.add(rn);
-        }
-      }
-    }
-    names = names.filter(n => sides.has(n));
-  }
-  return names;
-}
-
-// ── Spot batch-mode helpers ───────────────────────────────────────────────────
-
-function computeSpotDistances() {
-  if (!spotAnchor) return;
-  const { lat, lon } = spotAnchor;
-  const cosLat = Math.cos(lat * Math.PI / 180);
-  spotDistances = {};
-  for (const name of roadNames) {
-    let min = Infinity;
-    for (const seg of roadsByName[name]) {
-      for (const [slat, slon] of seg) {
-        const d = (slat - lat) ** 2 + ((slon - lon) * cosLat) ** 2;
-        if (d < min) min = d;
-      }
-    }
-    spotDistances[name] = min;
-  }
-}
-
-function sortBySpotDist(names) {
-  return [...names].sort((a, b) => (spotDistances[a] ?? Infinity) - (spotDistances[b] ?? Infinity));
-}
-
-// Roads active in the current phase (new batch only, or full seen set during review)
-function spotActiveSet() {
-  if (spotPhase === 'review') return spotSortedRoads.slice(0, spotOffset);
-  return spotSortedRoads.slice(Math.max(0, spotOffset - SPOT_BATCH_SZ), spotOffset);
-}
-
-function updateSpotPhaseInfo() {
-  const el = document.getElementById('spot-phase-info');
-  if (!el) return;
-  if (quizMode !== 'spot') { el.style.display = 'none'; return; }
-  const batchSz = spotSortedRoads.slice(Math.max(0, spotOffset - SPOT_BATCH_SZ), spotOffset).length;
-  const msgs = {
-    'first-batch': `📍 Learn these ${spotOffset} roads near your spot`,
-    'batch':       `📍 ${batchSz} new roads to learn`,
-    'review':      `🔁 Review — all ${spotOffset} roads so far`,
-  };
-  el.textContent   = msgs[spotPhase] || '';
-  el.style.display = el.textContent ? '' : 'none';
-}
-
-function advanceSpotBatch() {
-  document.getElementById('completion').style.display = 'none';
-  spotOffset = Math.min(spotOffset + SPOT_BATCH_SZ, spotSortedRoads.length);
-  spotPhase  = 'batch';
-  quizQueue  = shuffle([...spotSortedRoads.slice(spotOffset - SPOT_BATCH_SZ, spotOffset)]);
-  updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
-}
-
-function showSpotTransition() {
-  if (currentRoad) { setRoadStyle(currentRoad, STYLE_DEFAULT); currentRoad = null; }
-  const el      = document.getElementById('completion');
-  const seen    = spotOffset;
-  const total   = spotSortedRoads.length;
-  const hasMore = seen < total;
-  const nextN   = Math.min(SPOT_BATCH_SZ, total - seen);
-
-  if (spotPhase === 'first-batch') {
-    el.style.display = 'block';
-    el.innerHTML = hasMore
-      ? `<div>🎉 First ${seen} roads nailed!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="sa-redo5">Redo these ${seen}</button>
-           <button class="btn btn-primary"   id="sa-more">+ ${nextN} new roads →</button>
-         </div>`
-      : `<div>🏆 You know all roads near this spot!</div>
-         <button class="btn btn-secondary" style="margin-top:10px;width:100%" id="sa-new">Pick new spot</button>`;
-    document.getElementById('sa-redo5')?.addEventListener('click', () => {
-      el.style.display = 'none';
-      spotSortedRoads.slice(0, spotOffset).forEach(n => mastered.delete(n));
-      quizQueue = shuffle([...spotActiveSet()]);
-      updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
+// Zoom-to-current-road button under the +/− control
+const Recenter = L.Control.extend({
+  options: { position: 'topleft' },
+  onAdd() {
+    const div = L.DomUtil.create('div', 'leaflet-bar recenter');
+    div.innerHTML = '<a href="#" title="Zoom to current road" role="button">⌖</a>';
+    L.DomEvent.on(div, 'click', e => {
+      L.DomEvent.stop(e);
+      if (S && current && settings.how === 'name') zoomTo(current);
+      else if (S) map.fitBounds(boundsOf(S.pool), { padding: [30, 30] });
+      else map.setView(SITE.center, SITE.zoom);
     });
-    document.getElementById('sa-more')?.addEventListener('click', advanceSpotBatch);
-    document.getElementById('sa-new')?.addEventListener('click',  () => { el.style.display = 'none'; setMode('learn'); });
+    return div;
+  },
+});
+map.addControl(new Recenter());
 
-  } else if (spotPhase === 'batch') {
-    const batchSz = spotSortedRoads.slice(spotOffset - SPOT_BATCH_SZ, spotOffset).length;
-    el.style.display = 'block';
-    el.innerHTML = `<div>🎯 Nice! Those ${batchSz} roads are down!</div>
-      <div class="btn-row" style="margin-top:10px;">
-        <button class="btn btn-secondary" id="sa-redo5">Redo these ${batchSz}</button>
-        <button class="btn btn-primary"   id="sa-review">Review all ${seen} →</button>
-      </div>`;
-    document.getElementById('sa-redo5').addEventListener('click', () => {
-      el.style.display = 'none';
-      spotSortedRoads.slice(spotOffset - SPOT_BATCH_SZ, spotOffset).forEach(n => mastered.delete(n));
-      quizQueue = shuffle([...spotSortedRoads.slice(spotOffset - SPOT_BATCH_SZ, spotOffset)]);
-      updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('sa-review').addEventListener('click', () => {
-      el.style.display = 'none';
-      spotPhase = 'review'; mastered.clear();
-      quizQueue = shuffle([...spotActiveSet()]);
-      updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
-    });
+/* ════════════════════════════════════════════════════════════════════
+   WHICH ROADS ARE IN THE SET
+   ════════════════════════════════════════════════════════════════════ */
+function zone() { return STATION_ZONES.find(z => z.id === settings.station) || STATION_ZONES[0]; }
 
-  } else { // review phase complete
-    el.style.display = 'block';
-    el.innerHTML = hasMore
-      ? `<div>🏆 You know all ${seen} roads here! What next?</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-primary"   id="sa-more">+ ${nextN} new roads</button>
-           <button class="btn btn-secondary" id="sa-redo">Redo all ${seen}</button>
-         </div>`
-      : `<div>🏆 You've mastered all roads near this spot!</div>
-         <button class="btn btn-secondary" style="margin-top:10px;width:100%" id="sa-new">Pick new spot</button>`;
-    document.getElementById('sa-more')?.addEventListener('click', advanceSpotBatch);
-    document.getElementById('sa-redo')?.addEventListener('click', () => {
-      el.style.display = 'none'; spotPhase = 'review'; mastered.clear();
-      quizQueue = shuffle([...spotActiveSet()]);
-      updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('sa-new')?.addEventListener('click', () => { el.style.display = 'none'; setMode('learn'); });
-  }
-}
-
-// Place star marker, compute distances, kick off the quiz
-function startSpotMode(lat, lon) {
-  if (spotMarker) { map.removeLayer(spotMarker); spotMarker = null; }
-  spotAnchor = { lat, lon };
-  spotMarker = L.marker([lat, lon], {
-    icon: L.divIcon({
-      html: '<div style="font-size:22px;line-height:1;filter:drop-shadow(0 1px 4px rgba(0,0,0,0.6));">⭐</div>',
-      iconSize: [26, 26], iconAnchor: [13, 13], className: '',
-    })
-  }).addTo(map).bindPopup('Quiz anchor');
-  map.setView([lat, lon], 14);
-  computeSpotDistances();
-  setMode('spot');
-}
-
-// Rough bounds of Bainbridge Island
-function pickRandomSpot() {
-  const lat = 47.57 + Math.random() * (47.72 - 47.57);
-  const lon = -122.59 + Math.random() * (-122.47 - -122.59);
-  startSpotMode(lat, lon);
-}
-
-function enterSpotPickMode() {
-  document.getElementById('learn-submenu-btns').style.display = 'none';
-  document.getElementById('learn-pick-hint').style.display    = '';
-  _spotPickHandler = (e) => {
-    _spotPickHandler = null;
-    document.getElementById('learn-submenu-btns').style.display = '';
-    document.getElementById('learn-pick-hint').style.display    = 'none';
-    startSpotMode(e.latlng.lat, e.latlng.lng);
-  };
-  map.once('click', _spotPickHandler);
-}
-
-// ── End spot helpers ──────────────────────────────────────────────────────────
-
-// ── Arterial mode helpers ─────────────────────────────────────────────────────
-
-function getArterials() {
-  // Reuse arterialRoadNames — already includes NAMED_ARTERIALS overrides
-  return arterialRoadNames;
-}
-
-function getBranchRoads(name) {
-  const artNodes = roadNodeIds[name];
-  if (!artNodes) return [];
-  const touching = new Set();
-  for (const nodeId of artNodes) {
-    for (const rn of (nodeToRoads[nodeId] || new Set())) {
-      if (rn !== name) touching.add(rn);
-    }
-  }
-  const active = new Set(activeNames());
-  return [...touching].filter(n => active.has(n)).sort();
-}
-
-function getDeepBranchRoads(name) {
-  // BFS flood-fill from arterial — traverse through non-arterials,
-  // stop at other arterials (don't pull in their networks)
-  const arterialSet = new Set(arterialRoadNames);
-  const visited = new Set([name]);
-  const queue = [name];
-  while (queue.length > 0) {
-    const current = queue.shift();
-    for (const nodeId of (roadNodeIds[current] || new Set())) {
-      for (const rn of (nodeToRoads[nodeId] || new Set())) {
-        if (!visited.has(rn)) {
-          visited.add(rn);
-          if (!arterialSet.has(rn)) queue.push(rn); // don't traverse through other arterials
-        }
-      }
-    }
-  }
-  visited.delete(name);
-  const active = new Set(activeNames());
-  return [...visited].filter(n => active.has(n) && !arterialSet.has(n)).sort();
-}
-
-function artActiveSet() {
-  if (artPhase === 'review') return artRoads.slice(0, artOffset);
-  return artRoads.slice(Math.max(0, artOffset - ART_BATCH_SZ), artOffset);
-}
-
-function updateArtPhaseInfo() {
-  const el = document.getElementById('spot-phase-info');
-  const batch = Math.ceil(artOffset / ART_BATCH_SZ);
-  const msgs = {
-    'first-batch': `Batch 1 — ${artOffset} roads off ${artName}`,
-    'batch':       `Batch ${batch} — ${artOffset} of ${artRoads.length} roads`,
-    'review':      `🔁 Review — all ${artOffset} roads so far`,
-  };
-  el.textContent   = msgs[artPhase] || '';
-  el.style.display = el.textContent ? '' : 'none';
-}
-
-function advanceArtBatch() {
-  document.getElementById('completion').style.display = 'none';
-  artOffset = Math.min(artOffset + ART_BATCH_SZ, artRoads.length);
-  artPhase  = 'batch';
-  quizQueue = shuffle([...artRoads.slice(artOffset - ART_BATCH_SZ, artOffset)]);
-  updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-}
-
-function showArtTransition() {
-  if (currentRoad) { setRoadStyle(currentRoad, STYLE_DEFAULT); currentRoad = null; }
-  // Re-apply arterial highlight (may have been reset)
-  if (artName) setRoadStyle(artName, STYLE_ARTERIAL_HL);
-  const el    = document.getElementById('completion');
-  const seen  = artOffset;
-  const total = artRoads.length;
-  const hasMore = seen < total;
-  const nextN   = Math.min(ART_BATCH_SZ, total - seen);
-
-  if (artPhase === 'first-batch') {
-    el.style.display = 'block';
-    el.innerHTML = hasMore
-      ? `<div>🎉 First ${seen} roads nailed!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="aa-redo5">Redo these ${seen}</button>
-           <button class="btn btn-primary"   id="aa-more">+ ${nextN} new roads →</button>
-         </div>`
-      : `<div>🏆 You know all side roads off ${artName}!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="aa-again">Run it again</button>
-           <button class="btn btn-primary"   id="aa-new">New arterial →</button>
-         </div>`;
-    document.getElementById('aa-redo5')?.addEventListener('click', () => {
-      el.style.display = 'none';
-      artRoads.slice(0, artOffset).forEach(n => mastered.delete(n));
-      quizQueue = shuffle([...artActiveSet()]);
-      updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('aa-more')?.addEventListener('click', advanceArtBatch);
-    document.getElementById('aa-again')?.addEventListener('click', () => {
-      el.style.display = 'none'; mastered.clear();
-      artPhase = 'review'; artOffset = artRoads.length;
-      quizQueue = shuffle([...artRoads]);
-      updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('aa-new')?.addEventListener('click', () => { el.style.display = 'none'; setMode('learn'); });
-
-  } else if (artPhase === 'batch') {
-    const batchSz = artRoads.slice(artOffset - ART_BATCH_SZ, artOffset).length;
-    el.style.display = 'block';
-    el.innerHTML = hasMore
-      ? `<div>✅ ${artOffset} roads mastered!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="aa-redo">Redo these ${batchSz}</button>
-           <button class="btn btn-primary"   id="aa-more">+ ${nextN} new roads →</button>
-         </div>`
-      : `<div>✅ That's all ${seen} roads — ready to review?</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="aa-redo">Redo batch</button>
-           <button class="btn btn-primary"   id="aa-review">Review all ${seen} →</button>
-         </div>`;
-    document.getElementById('aa-redo')?.addEventListener('click', () => {
-      el.style.display = 'none';
-      artRoads.slice(artOffset - ART_BATCH_SZ, artOffset).forEach(n => mastered.delete(n));
-      quizQueue = shuffle([...artActiveSet()]);
-      updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('aa-more')?.addEventListener('click', advanceArtBatch);
-    document.getElementById('aa-review')?.addEventListener('click', () => {
-      el.style.display = 'none';
-      artPhase = 'review'; mastered.clear();
-      quizQueue = shuffle([...artActiveSet()]);
-      updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-
-  } else { // review
-    el.style.display = 'block';
-    el.innerHTML = hasMore
-      ? `<div>🏆 Review complete!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="aa-redo">Redo review</button>
-           <button class="btn btn-primary"   id="aa-more">+ ${nextN} new roads →</button>
-         </div>`
-      : `<div>🏆 You've mastered all roads off ${artName}!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="aa-again">Run it again</button>
-           <button class="btn btn-primary"   id="aa-new">New arterial →</button>
-         </div>`;
-    document.getElementById('aa-redo')?.addEventListener('click', () => {
-      el.style.display = 'none'; artPhase = 'review'; mastered.clear();
-      quizQueue = shuffle([...artActiveSet()]);
-      updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('aa-more')?.addEventListener('click', advanceArtBatch);
-    document.getElementById('aa-again')?.addEventListener('click', () => {
-      el.style.display = 'none'; mastered.clear();
-      artPhase = 'review'; artOffset = artRoads.length;
-      quizQueue = shuffle([...artRoads]);
-      updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('aa-new')?.addEventListener('click', () => { el.style.display = 'none'; setMode('learn'); });
-  }
-}
-
-function showArterialPicker() {
-  document.getElementById('learn-submenu-btns').style.display = 'none';
-  document.getElementById('arterial-picker').style.display    = 'block';
-  const list     = document.getElementById('arterial-list');
-  const search   = document.getElementById('arterial-search');
-  const arterials = getArterials();
-
-  function renderList(filter) {
-    list.innerHTML = '';
-    const q = filter.toLowerCase();
-    for (const name of arterials) {
-      if (q && !name.toLowerCase().includes(q)) continue;
-      const div = document.createElement('div');
-      div.className   = 'arterial-item';
-      div.textContent = name;
-      div.addEventListener('click', () => { search.value = ''; startArterialMode(name); });
-      list.appendChild(div);
-    }
-  }
-
-  search.value = '';
-  search.oninput = () => renderList(search.value);
-  renderList('');
-  search.focus();
-}
-
-// ── Learn-Arterials helpers ───────────────────────────────────────────────────
-
-function artNameActiveSet() {
-  if (artNamePhase === 'review') return artNameRoads.slice(0, artNameOffset);
-  return artNameRoads.slice(Math.max(0, artNameOffset - ARTNAME_BATCH_SZ), artNameOffset);
-}
-
-function updateArtNamePhaseInfo() {
-  const el = document.getElementById('spot-phase-info');
-  if (!el) return;
-  if (quizMode !== 'artname') { el.style.display = 'none'; return; }
-  const batch = Math.ceil(artNameOffset / ARTNAME_BATCH_SZ);
-  const msgs = {
-    'first-batch': `🗺️ Learn these ${artNameOffset} arterials`,
-    'batch':       `🗺️ Batch ${batch} — ${artNameOffset} of ${artNameRoads.length} arterials`,
-    'review':      `🔁 Review — all ${artNameOffset} arterials so far`,
-  };
-  el.textContent   = msgs[artNamePhase] || '';
-  el.style.display = el.textContent ? '' : 'none';
-}
-
-function advanceArtNameBatch() {
-  document.getElementById('completion').style.display = 'none';
-  artNameOffset = Math.min(artNameOffset + ARTNAME_BATCH_SZ, artNameRoads.length);
-  artNamePhase  = 'batch';
-  quizQueue     = shuffle([...artNameRoads.slice(artNameOffset - ARTNAME_BATCH_SZ, artNameOffset)]);
-  updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-}
-
-function showArtNameTransition() {
-  if (currentRoad) { setRoadStyle(currentRoad, STYLE_DEFAULT); currentRoad = null; }
-  const el      = document.getElementById('completion');
-  const seen    = artNameOffset;
-  const total   = artNameRoads.length;
-  const hasMore = seen < total;
-  const nextN   = Math.min(ARTNAME_BATCH_SZ, total - seen);
-
-  if (artNamePhase === 'first-batch') {
-    el.innerHTML = hasMore
-      ? `<div>🎉 First ${seen} arterials nailed!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="an-redo5">Redo these ${seen}</button>
-           <button class="btn btn-primary"   id="an-more">+ ${nextN} more →</button>
-         </div>`
-      : `<div>🏆 You know all arterials!</div>
-         <button class="btn btn-secondary" style="margin-top:10px;width:100%" id="an-again">Go again</button>`;
-    document.getElementById('an-redo5')?.addEventListener('click', () => {
-      el.style.display = 'none';
-      artNameRoads.slice(0, artNameOffset).forEach(n => mastered.delete(n));
-      quizQueue = shuffle([...artNameActiveSet()]);
-      updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('an-more')?.addEventListener('click', advanceArtNameBatch);
-    document.getElementById('an-again')?.addEventListener('click', () => {
-      el.style.display = 'none'; mastered.clear();
-      artNamePhase = 'review'; artNameOffset = artNameRoads.length;
-      quizQueue = shuffle([...artNameRoads]);
-      updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    });
-
-  } else if (artNamePhase === 'batch') {
-    const batchSz = artNameRoads.slice(artNameOffset - ARTNAME_BATCH_SZ, artNameOffset).length;
-    el.innerHTML = hasMore
-      ? `<div>🎯 Nice! Those ${batchSz} arterials are down!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="an-redo5">Redo these ${batchSz}</button>
-           <button class="btn btn-primary"   id="an-more">+ ${nextN} more →</button>
-         </div>`
-      : `<div>🎯 Last batch done!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="an-redo5">Redo these ${batchSz}</button>
-           <button class="btn btn-primary"   id="an-review">Review all ${seen} →</button>
-         </div>`;
-    document.getElementById('an-redo5').addEventListener('click', () => {
-      el.style.display = 'none';
-      artNameRoads.slice(artNameOffset - ARTNAME_BATCH_SZ, artNameOffset).forEach(n => mastered.delete(n));
-      quizQueue = shuffle([...artNameRoads.slice(artNameOffset - ARTNAME_BATCH_SZ, artNameOffset)]);
-      updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('an-more')?.addEventListener('click', advanceArtNameBatch);
-    document.getElementById('an-review')?.addEventListener('click', () => {
-      el.style.display = 'none';
-      artNamePhase = 'review'; mastered.clear();
-      quizQueue = shuffle([...artNameActiveSet()]);
-      updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    });
-
-  } else { // review
-    el.innerHTML = hasMore
-      ? `<div>🔁 Review batch done!</div>
-         <div class="btn-row" style="margin-top:10px;">
-           <button class="btn btn-secondary" id="an-redo">Redo review</button>
-           <button class="btn btn-primary"   id="an-more">+ ${nextN} more →</button>
-         </div>`
-      : `<div>🏆 You've mastered all arterials!</div>
-         <button class="btn btn-secondary" style="margin-top:10px;width:100%" id="an-again">Go again</button>`;
-    document.getElementById('an-redo')?.addEventListener('click', () => {
-      el.style.display = 'none'; artNamePhase = 'review'; mastered.clear();
-      quizQueue = shuffle([...artNameActiveSet()]);
-      updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    });
-    document.getElementById('an-more')?.addEventListener('click', advanceArtNameBatch);
-    document.getElementById('an-again')?.addEventListener('click', () => {
-      el.style.display = 'none'; mastered.clear();
-      artNamePhase = 'review'; artNameOffset = artNameRoads.length;
-      quizQueue = shuffle([...artNameRoads]);
-      updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    });
-  }
-  el.style.display = 'block';
-}
-
-function startArterialMode(name) {
-  document.getElementById('arterial-picker').style.display    = 'none';
-  document.getElementById('learn-submenu-btns').style.display = '';
-  // Set up arterial state before setMode() calls startQuiz()
-  if (artName && artName !== name) setRoadStyle(artName, STYLE_DEFAULT);
-  artName   = name;
-  artRoads  = deepBranch ? getDeepBranchRoads(name) : getBranchRoads(name);
-  artOffset = Math.min(ART_BATCH_SZ, artRoads.length);
-  artPhase  = 'first-batch';
-  if (artRoads.length === 0) {
-    alert(`No named side streets found branching off ${name}.`);
-    setMode('learn'); return;
-  }
-  setMode('arterial');
-  // Highlight arterial after setMode resets road styles
-  setRoadStyle(artName, STYLE_ARTERIAL_HL);
-  roadLayers[artName]?.eachLayer(l => l.bringToFront?.());
-}
-
-// ── End arterial helpers ──────────────────────────────────────────────────────
-
-function startQuiz() {
-  score.correct = score.total = score.streak = 0; mastered.clear();
-  learnRevealed = false;
-  document.getElementById('completion').style.display = 'none';
-  if (quizMode === 'spot') {
-    spotSortedRoads = sortBySpotDist(activeNames());
-    spotOffset      = Math.min(SPOT_BATCH_SZ, spotSortedRoads.length);
-    spotPhase       = 'first-batch';
-    quizQueue       = shuffle([...spotActiveSet()]);
-    updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
-    return;
-  }
-  if (quizMode === 'arterial') {
-    // artName/artRoads/artOffset/artPhase already set by startArterialMode()
-    quizQueue = shuffle([...artActiveSet()]);
-    updateArtPhaseInfo(); updateRoadList(); nextQuestion();
-    return;
-  }
-  if (quizMode === 'artname') {
-    artNameRoads  = shuffle([...arterialRoadNames]);
-    artNameOffset = Math.min(ARTNAME_BATCH_SZ, artNameRoads.length);
-    artNamePhase  = 'first-batch';
-    quizQueue     = shuffle([...artNameActiveSet()]);
-    updateArtNamePhaseInfo(); updateRoadList(); nextQuestion();
-    return;
-  }
-  if (quizMode === 'station') {
-    if (stationZone) {
-      const b = stationZone.bounds;
-      map.fitBounds(L.latLngBounds([b.south, b.west], [b.north, b.east]), { padding: [20, 20] });
-    }
-    quizQueue = shuffle([...activeNames()]);
-    updateStationPhaseInfo(); updateRoadCountLabel(); updateRoadList(); nextQuestion();
-    return;
-  }
-  quizQueue = shuffle([...activeNames()]);
-  updateSpotPhaseInfo(); updateRoadList(); nextQuestion();
-}
-
-function nextQuestion() {
-  if (quizMode === 'find') nextFindQuestion();
-  else nextNameQuestion();
-}
-
-function nextNameQuestion() {
-  awaitingNext  = false;
-  learnRevealed = false;
-  if (currentRoad) setRoadStyle(currentRoad, STYLE_DEFAULT);
-  if (quizMode === 'spot') {
-    const unmastered = spotActiveSet().filter(n => !mastered.has(n));
-    if (unmastered.length === 0) { showSpotTransition(); return; }
-    if (quizQueue.length === 0)  quizQueue = shuffle([...unmastered]);
-  } else if (quizMode === 'arterial') {
-    const unmastered = artActiveSet().filter(n => !mastered.has(n));
-    if (unmastered.length === 0) { showArtTransition(); return; }
-    if (quizQueue.length === 0)  quizQueue = shuffle([...unmastered]);
-  } else if (quizMode === 'artname') {
-    const unmastered = artNameActiveSet().filter(n => !mastered.has(n));
-    if (unmastered.length === 0) { showArtNameTransition(); return; }
-    if (quizQueue.length === 0)  quizQueue = shuffle([...unmastered]);
-  } else if (quizMode === 'station' && stationSub === 'cycle') {
-    // Continuous cycle — refill from the full station+tier set forever, never "complete"
-    if (quizQueue.length === 0) quizQueue = shuffle([...activeNames()]);
-  } else {
-    if (quizQueue.length === 0) {
-      const unmastered = activeNames().filter(n => !mastered.has(n));
-      if (unmastered.length === 0) { showCompletion(); return; }
-      quizQueue = shuffle([...unmastered]);
-    }
-  }
-  currentRoad = quizQueue.pop();
-  setRoadStyle(currentRoad, STYLE_ACTIVE);
-  roadLayers[currentRoad]?.eachLayer(l => l.bringToFront?.());
-  zoomToRoad(currentRoad);
-  const input = document.getElementById('answer-input');
-  input.value = ''; input.className = ''; input.focus();
-  const fb = document.getElementById('feedback'); fb.className = fb.textContent = '';
-  document.getElementById('question-text').textContent = 'The road highlighted in red is — what is its name?';
-  updateScore();
-}
-
-function nextFindQuestion() {
-  clearFindMarkers();
-  map.setView([47.640, -122.520], 12);
-  if (currentRoad) setRoadStyle(currentRoad, STYLE_DEFAULT);
-  if (quizQueue.length === 0) {
-    const unmastered = activeNames().filter(n => !mastered.has(n));
-    if (unmastered.length === 0) { showCompletion(); return; }
-    quizQueue = shuffle([...unmastered]);
-  }
-  currentRoad = quizQueue.pop();
-  document.getElementById('find-road-name').textContent = currentRoad;
-  const fb = document.getElementById('find-feedback'); fb.className = ''; fb.textContent = '';
-  document.getElementById('find-next-btn').style.display = 'none';
-  document.getElementById('find-skip-btn').style.display = '';
-  document.getElementById('find-hint').style.display = '';
-  updateScore();
-  startFindClick();
-}
-
-function handleFindClick(e) {
-  stopFindClick();
-  const dist = distanceToRoad(currentRoad, e.latlng);
-  const isCorrect = dist <= FIND_THRESHOLD;
-  const distStr = dist < 1000 ? `${Math.round(dist)}m` : `${(dist / 1000).toFixed(1)}km`;
-
-  findClickMarker = L.circleMarker(e.latlng, {
-    radius: 9, color: isCorrect ? '#4caf50' : '#e05252',
-    fillColor: isCorrect ? '#4caf50' : '#e05252', fillOpacity: 0.75, weight: 2,
-  }).addTo(map);
-
-  if (!isCorrect) {
-    const nearest = nearestRoadNode(currentRoad, e.latlng);
-    if (nearest) {
-      findClickLine = L.polyline([e.latlng, nearest], {
-        color: '#e05252', weight: 2, dashArray: '6 5', opacity: 0.65,
-      }).addTo(map);
-    }
-  }
-
-  score.total++;
-  const fb = document.getElementById('find-feedback');
-  if (isCorrect) {
-    score.correct++; score.streak++; mastered.add(currentRoad);
-    setRoadStyle(currentRoad, STYLE_CORRECT);
-    fb.className = 'fb-ok';
-    fb.textContent = `\u2713 Nice! You were ${distStr} away.`;
-  } else {
-    score.streak = 0;
-    setRoadStyle(currentRoad, STYLE_SKIP);
-    const closeTag = dist <= 800 ? 'Close! ' : '';
-    fb.className = 'fb-bad';
-    fb.textContent = `\u2717 ${closeTag}${distStr} away \u2014 the road is highlighted.`;
-    quizQueue.splice(Math.floor(Math.random() * Math.min(5, quizQueue.length + 1)), 0, currentRoad);
-  }
-
-  roadLayers[currentRoad]?.eachLayer(l => l.bringToFront?.());
-  if (isCorrect) {
-    zoomToRoad(currentRoad);
-  } else {
-    const roadBounds = roadLayers[currentRoad]?.getBounds();
-    if (roadBounds) {
-      map.fitBounds(roadBounds.extend(e.latlng), { padding: [60, 60] });
+function sideStreets(arts, deep) {
+  const out = [], seen = new Set(arts);
+  for (const a of arts) {
+    let found;
+    if (!deep) {
+      found = [...neighbours(a)].filter(r => !arterialSet.has(r));
     } else {
-      zoomToRoad(currentRoad);
+      // flood-fill through small streets, stopping at other arterials
+      const visited = new Set([a]), q = [a];
+      while (q.length) for (const r of neighbours(q.shift())) {
+        if (visited.has(r)) continue;
+        visited.add(r); if (!arterialSet.has(r)) q.push(r);
+      }
+      found = [...visited].filter(r => r !== a && !arterialSet.has(r));
     }
+    for (const r of found.sort()) if (!seen.has(r)) { seen.add(r); out.push(r); }
   }
-
-  document.getElementById('find-next-btn').style.display = '';
-  document.getElementById('find-skip-btn').style.display = 'none';
-  document.getElementById('find-hint').style.display = 'none';
-
-  updateScore(); updateRoadList();
-  if (isCorrect) {
-    pendingTimer = setTimeout(nextQuestion, 2500);
-  }
+  return out;
 }
 
-function skipFindRoad() {
-  stopFindClick();
-  if (document.getElementById('find-next-btn').style.display !== 'none') {
-    // already answered — treat Next click as skip
-    if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-    nextQuestion(); return;
+// Returns { names, ordered } — ordered = keep this order for "5 at a time"
+function computePool() {
+  let names, ordered = false;
+  switch (settings.scope) {
+    case 'island':  names = [...roadNames]; break;
+    case 'station': names = roadsIn(zoneBounds(zone())); break;
+    case 'spot':    if (!spot) return { names: [], why: 'Click the map to drop a pin first.' };
+                    names = [...roadNames]; ordered = true; break;
+    case 'area':    if (!area) return { names: [], why: 'Draw a box on the map first.' };
+                    names = roadsIn(area); break;
+    case 'sides':   if (!settings.arterials.length) return { names: [], why: 'Pick at least one arterial.' };
+                    return { names: sideStreets(settings.arterials, settings.deep), ordered: true };
+    case 'known':   names = roadNames.filter(n => knownRoads.has(n));
+                    if (!names.length) return { names, why: 'No known roads saved yet.' };
+                    break;
   }
-  score.total++; score.streak = 0;
-  setRoadStyle(currentRoad, STYLE_SKIP);
-  roadLayers[currentRoad]?.eachLayer(l => l.bringToFront?.());
-  zoomToRoad(currentRoad);
-  const fb = document.getElementById('find-feedback');
-  fb.className = 'fb-skip';
-  fb.textContent = `Skipped \u2014 the road is highlighted.`;
-  quizQueue.splice(Math.floor(Math.random() * Math.min(5, quizQueue.length + 1)), 0, currentRoad);
-  document.getElementById('find-next-btn').style.display = '';
-  document.getElementById('find-skip-btn').style.display = 'none';
-  document.getElementById('find-hint').style.display = 'none';
-  updateScore();
-  pendingTimer = setTimeout(nextQuestion, 2500);
+  if (settings.roads !== 'all') {
+    const st = settings.scope === 'station';
+    const set = settings.roads === 'art' ? (st ? stationArtSet : arterialSet) : (st ? stationArtConnSet : arterialConnSet);
+    names = names.filter(n => set.has(n));
+  }
+  if (settings.scope === 'spot') {
+    const cos = Math.cos(spot.lat * Math.PI / 180), dist = {};
+    for (const n of names) {
+      let m = Infinity;
+      for (const seg of roadsByName[n]) for (const [la, lo] of seg) {
+        const d = (la - spot.lat) ** 2 + ((lo - spot.lng) * cos) ** 2; if (d < m) m = d;
+      }
+      dist[n] = m;
+    }
+    names.sort((a, b) => dist[a] - dist[b]);
+  }
+  return { names, ordered };
 }
 
-function normalise(name) {
-  return name.toLowerCase().trim()
-    .replace(/\brd\b\.?/g, 'road').replace(/\bave\b\.?/g, 'avenue').replace(/\bav\b\.?/g, 'avenue')
-    .replace(/\bdr\b\.?/g, 'drive').replace(/\bblvd\b\.?/g, 'boulevard').replace(/\bln\b\.?/g, 'lane')
-    .replace(/\bct\b\.?/g, 'court').replace(/\bpl\b\.?/g, 'place').replace(/\bhwy\b\.?/g, 'highway')
+/* ════════════════════════════════════════════════════════════════════
+   SETUP PANEL
+   ════════════════════════════════════════════════════════════════════ */
+const SCOPE_DEFAULT_PACE = { spot: 'batch', sides: 'batch' };
+
+function saveSettings() { try { localStorage.setItem(SITE.settingsKey, JSON.stringify(settings)); } catch (_) {} }
+
+function renderSetup() {
+  $('scope').value = settings.scope;
+  $('roads').value = settings.roads;
+  $('pace').value = settings.pace;
+  $('deep').checked = settings.deep;
+  document.querySelectorAll('#how button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.how));
+  for (const s of ['station', 'spot', 'area', 'sides', 'known']) $('extra-' + s).hidden = settings.scope !== s;
+  $('roads-field').hidden = settings.scope === 'sides';
+  $('known-opt').textContent = `My known roads (${knownRoads.size})`;
+
+  if (settings.scope === 'station') $('station').value = settings.station;
+  if (settings.scope === 'spot') {
+    $('extra-spot').innerHTML = spot
+      ? `<span class="ok">📍 Pin dropped.</span> Click the map to move it, or <button class="link" id="rand-spot">pick a random spot</button>.`
+      : `<span class="warn">Click the map to drop a pin</span>, or <button class="link" id="rand-spot">pick a random spot</button>. Closest roads come first.`;
+    $('rand-spot').onclick = randomSpot;
+  }
+  if (settings.scope === 'area') {
+    $('extra-area').innerHTML = area
+      ? `<span class="ok">◻ Area drawn.</span> <button class="link" id="redraw">Draw a new box</button>`
+      : `<span class="warn">Drag on the map to draw a box.</span> Esc to cancel.`;
+    $('redraw')?.addEventListener('click', startDrawing);
+  }
+  if (settings.scope === 'sides') renderArterialList();
+  if (settings.scope === 'known') {
+    $('extra-known').innerHTML = knownRoads.size
+      ? `${knownRoads.size} road${knownRoads.size === 1 ? '' : 's'} saved. During a quiz, press ⌘ or tap ☆ to save the current road.`
+      : `<span class="warn">No known roads yet.</span> During a quiz, press ⌘ or tap ☆ to save the road you're looking at.`;
+  }
+  updateMapForSetup();
+  updatePreview();
+}
+
+function renderArterialList() {
+  const q = $('art-search').value.trim().toLowerCase();
+  const chosen = new Set(settings.arterials);
+  const list = $('art-list'); list.innerHTML = '';
+  const arts = [...arterialSet].sort();
+  for (const a of arts) {
+    if (q && !a.toLowerCase().includes(q)) continue;
+    const lab = document.createElement('label');
+    lab.className = chosen.has(a) ? 'on' : '';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = chosen.has(a);
+    cb.onchange = () => {
+      settings.arterials = cb.checked ? [...settings.arterials, a] : settings.arterials.filter(x => x !== a);
+      lab.className = cb.checked ? 'on' : ''; saveSettings(); updateArtCount(); updateMapForSetup(); updatePreview();
+    };
+    lab.append(cb, document.createTextNode(a));
+    list.appendChild(lab);
+  }
+  updateArtCount();
+}
+function updateArtCount() {
+  const n = settings.arterials.length;
+  $('art-count').textContent = n ? `${n} selected` : 'Tick one or more';
+  $('art-clear').hidden = !n;
+}
+
+// Light up the roads that will be quizzed, and show the station box / pin / area
+function updateMapForSetup() {
+  if (stationRect) { map.removeLayer(stationRect); stationRect = null; }
+  if (spotMarker && settings.scope !== 'spot') { map.removeLayer(spotMarker); spotMarker = null; }
+  if (areaRect && settings.scope !== 'area') { map.removeLayer(areaRect); areaRect = null; }
+  if (settings.scope === 'spot' && spot && !spotMarker) placeSpotMarker();
+  if (settings.scope === 'area' && area && !areaRect) areaRect = L.rectangle(area, STYLE.box).addTo(map);
+  if (settings.scope === 'station') stationRect = L.rectangle(zoneBounds(zone()), STYLE.box).addTo(map);
+
+  $('map').classList.toggle('picking', settings.scope === 'spot');
+  const drawingNeeded = settings.scope === 'area' && !area;
+  if (drawingNeeded) startDrawing(); else if (settings.scope !== 'area') stopDrawing();
+  showBanner(settings.scope === 'spot' && !spot ? '📍 Click the map to drop a pin' : drawingNeeded ? '◻ Drag to draw a box' : '');
+}
+
+function updatePreview() {
+  const { names, why } = computePool();
+  const inSet = new Set(names);
+  for (const n of roadNames) styleRoad(n, inSet.has(n) ? STYLE.inSet : STYLE.faint);
+  if (settings.scope === 'sides') for (const a of settings.arterials) styleRoad(a, STYLE.arterial, true);
+  $('setup-count').textContent = names.length
+    ? `${names.length} road${names.length === 1 ? '' : 's'} in this set`
+    : (why || 'No roads match. Try a different option.');
+  $('start-btn').disabled = !names.length;
+}
+
+function showBanner(text) { $('map-banner').textContent = text; $('map-banner').hidden = !text; }
+
+/* Pin */
+function placeSpotMarker() {
+  if (spotMarker) map.removeLayer(spotMarker);
+  spotMarker = L.marker(spot, { icon: L.divIcon({
+    html: '<div style="font-size:24px;line-height:1;filter:drop-shadow(0 1px 4px rgba(0,0,0,.6))">📍</div>',
+    iconSize: [26, 26], iconAnchor: [13, 24], className: '' }) }).addTo(map);
+}
+function setSpot(latlng) { spot = L.latLng(latlng); placeSpotMarker(); map.setView(spot, Math.max(map.getZoom(), 14)); renderSetup(); }
+function randomSpot() {
+  // a random point on a random road, so the pin always lands somewhere useful
+  const segs = roadsByName[roadNames[Math.floor(Math.random() * roadNames.length)]];
+  const seg = segs[Math.floor(Math.random() * segs.length)];
+  setSpot(seg[Math.floor(Math.random() * seg.length)]);
+}
+
+/* Draw a box (works with mouse and touch) */
+function startDrawing() {
+  const ov = $('draw-overlay'); ov.hidden = false;
+  let start = null;
+  const ll = e => { const r = ov.getBoundingClientRect(); return map.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); };
+  ov.onpointerdown = e => {
+    ov.setPointerCapture(e.pointerId);
+    start = ll(e);
+    if (areaRect) map.removeLayer(areaRect);
+    areaRect = L.rectangle([start, start], STYLE.box).addTo(map);
+  };
+  ov.onpointermove = e => { if (start) areaRect.setBounds(L.latLngBounds(start, ll(e))); };
+  ov.onpointerup = e => {
+    if (!start) return;
+    const b = L.latLngBounds(start, ll(e)); start = null;
+    if (Math.abs(b.getNorth() - b.getSouth()) < 0.001 && Math.abs(b.getEast() - b.getWest()) < 0.001) {
+      map.removeLayer(areaRect); areaRect = null; return;
+    }
+    area = b; stopDrawing(); renderSetup();
+  };
+  if (area) showBanner('◻ Drag to draw a new box · Esc to cancel');
+}
+function stopDrawing() {
+  const ov = $('draw-overlay'); ov.hidden = true;
+  ov.onpointerdown = ov.onpointermove = ov.onpointerup = null;
+  if (!area && areaRect) { map.removeLayer(areaRect); areaRect = null; }
+  if (area && areaRect) areaRect.setBounds(area);
+  showBanner('');
+}
+
+/* Setup controls */
+$('scope').onchange = e => {
+  settings.scope = e.target.value;
+  if (SCOPE_DEFAULT_PACE[settings.scope]) settings.pace = SCOPE_DEFAULT_PACE[settings.scope];
+  saveSettings(); renderSetup();
+  if (settings.scope === 'station') map.fitBounds(zoneBounds(zone()), { padding: [20, 20] });
+  if (settings.scope === 'island') map.setView(SITE.center, SITE.zoom);
+  if (settings.scope === 'sides') $('art-search').focus();
+};
+$('station').onchange = e => { settings.station = e.target.value; saveSettings(); renderSetup(); map.fitBounds(zoneBounds(zone()), { padding: [20, 20] }); };
+$('roads').onchange = e => { settings.roads = e.target.value; saveSettings(); updatePreview(); };
+$('pace').onchange = e => { settings.pace = e.target.value; saveSettings(); };
+$('deep').onchange = e => { settings.deep = e.target.checked; saveSettings(); updatePreview(); };
+$('art-search').oninput = renderArterialList;
+$('art-clear').onclick = () => { settings.arterials = []; saveSettings(); renderArterialList(); updatePreview(); };
+document.querySelectorAll('#how button').forEach(b => b.onclick = () => {
+  settings.how = b.dataset.v; saveSettings();
+  document.querySelectorAll('#how button').forEach(x => x.classList.toggle('on', x === b));
+});
+$('start-btn').onclick = startSession;
+$('back-btn').onclick = endSession;
+
+/* ════════════════════════════════════════════════════════════════════
+   QUIZ SESSION
+   One engine for every kind of quiz.
+   pace 'all'     → every road once; done when all are correct
+   pace 'endless' → keeps cycling forever
+   pace 'batch'   → 5 new roads → review everything so far → 5 more → …
+   ════════════════════════════════════════════════════════════════════ */
+function startSession() {
+  const { names, ordered } = computePool();
+  if (!names.length) return;
+  const pool = ordered ? names : shuffle([...names]);
+  S = {
+    pool, pace: settings.pace,
+    start: 0, end: settings.pace === 'batch' ? Math.min(BATCH, pool.length) : pool.length,
+    phase: settings.pace === 'batch' ? 'new' : settings.pace,
+    queue: [], mastered: new Set(), correct: 0, total: 0, streak: 0,
+  };
+  stopDrawing(); showBanner(''); $('map').classList.remove('picking');
+  for (const n of roadNames) styleRoad(n, STYLE.base);
+  if (settings.scope === 'sides') for (const a of settings.arterials) styleRoad(a, STYLE.arterial, true);
+
+  $('setup').hidden = true; $('quiz').hidden = false;
+  $('quiz-label').textContent = describeSetup();
+  $('list-summary').textContent = `Roads in this set (${pool.length})`;
+  if (settings.how === 'find') map.fitBounds(boundsOf(pool), { padding: [30, 30] });
+  next();
+}
+
+function endSession() {
+  clearPending(); clearFindMarks(); map.off('click', onFindClick);
+  if (current) styleRoad(current, STYLE.base);
+  S = null; current = null;
+  $('quiz').hidden = true; $('setup').hidden = false;
+  $('stats').innerHTML = '';
+  renderSetup();
+}
+
+function restartSession() { endSession(); startSession(); }
+
+function describeSetup() {
+  const scope = {
+    island: SITE.allLabel, station: zone()?.label, spot: 'Near your pin', area: 'Your area',
+    sides: settings.arterials.length === 1 ? `Off ${settings.arterials[0]}` : `Off ${settings.arterials.length} arterials`,
+    known: 'Known roads',
+  }[settings.scope];
+  const roads = settings.scope === 'sides' ? '' : { all: '', art: ' · arterials', artconn: ' · arterials + connecting' }[settings.roads];
+  const how = settings.how === 'find' ? 'Find' : 'Name';
+  return `${scope}${roads} · ${how}`;
+}
+
+function activeSet() {
+  if (S.phase === 'new') return S.pool.slice(S.start, S.end);
+  if (S.phase === 'review') return S.pool.slice(0, S.end);
+  return S.pool;
+}
+
+function next() {
+  clearPending(); clearFindMarks();
+  waiting = false; revealed = false;
+  if (current) styleRoad(current, STYLE.base);
+  if (settings.scope === 'sides') for (const a of settings.arterials) styleRoad(a, STYLE.arterial);
+  const act = activeSet();
+  const left = S.pace === 'endless' ? act : act.filter(n => !S.mastered.has(n));
+  if (!left.length) { current = null; return phaseDone(); }
+  S.queue = S.queue.filter(n => left.includes(n));
+  if (!S.queue.length) {
+    S.queue = shuffle([...left]);
+    if (S.queue.length > 1 && S.queue[S.queue.length - 1] === current) S.queue.unshift(S.queue.pop());
+  }
+  current = S.queue.pop();
+  $('transition').hidden = true;
+  if (settings.how === 'find') askFind(); else askName();
+  updateProgress();
+}
+
+function askName() {
+  $('ask-find').hidden = true; $('ask-name').hidden = false;
+  styleRoad(current, STYLE.active, true); zoomTo(current);
+  const a = $('answer'); a.value = ''; a.className = ''; a.focus();
+  $('name-fb').className = 'feedback'; $('name-fb').textContent = '';
+  updateKnownLink();
+}
+
+function askFind() {
+  $('ask-name').hidden = true; $('ask-find').hidden = false;
+  $('find-name').textContent = current;
+  $('find-fb').className = 'feedback'; $('find-fb').textContent = '';
+  $('find-skip-link').textContent = 'Skip'; $('find-keys').textContent = 'Esc = skip';
+  if (S.total > 0) map.fitBounds(boundsOf(S.pool), { padding: [30, 30] });
+  map.off('click', onFindClick); map.on('click', onFindClick);
+}
+
+/* Name the road */
+function normalise(s) {
+  return s.toLowerCase().trim()
+    .replace(/\brd\b\.?/g, 'road').replace(/\bave?\b\.?/g, 'avenue').replace(/\bdr\b\.?/g, 'drive')
+    .replace(/\bblvd\b\.?/g, 'boulevard').replace(/\bln\b\.?/g, 'lane').replace(/\bct\b\.?/g, 'court')
+    .replace(/\bpl\b\.?/g, 'place').replace(/\bhwy\b\.?/g, 'highway').replace(/\bst\b\.?/g, 'street')
+    .replace(/\bne\b/g, 'northeast').replace(/\bnw\b/g, 'northwest').replace(/\bse\b/g, 'southeast').replace(/\bsw\b/g, 'southwest')
     .replace(/\s+/g, ' ');
 }
-
-function isAccepted(userInput, correctName) {
-  const normUser = normalise(userInput), normCorrect = normalise(correctName);
-  if (normUser === normCorrect) return true;
-  const escaped = normUser.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp('(?:^|\\s)' + escaped + '(?:\\s|$)').test(normCorrect);
+function accepted(input, correct) {
+  const u = normalise(input), c = normalise(correct);
+  if (u === c) return true;
+  const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?:^|\\s)' + esc + '(?:\\s|$)').test(c);
 }
 
-function checkAnswer() {
-  if (awaitingNext) { nextQuestion(); return; }
-  const input = document.getElementById('answer-input'), userInput = input.value.trim();
-  if (!userInput) return;
-  const isCorrect = isAccepted(userInput, currentRoad);
-  const fb = document.getElementById('feedback');
-
-  // Name That Road / Spot mode
-  score.total++;
-  if (isCorrect) {
-    if (learnRevealed) {
-      // Peeked — don't count as mastered, recycle road
-      input.className = 'state-skip'; fb.className = 'fb-skip';
-      fb.textContent = 'Got it! It will come back around.';
-      setRoadStyle(currentRoad, STYLE_SKIP);
-      const pos = Math.max(0, quizQueue.length - (Math.floor(Math.random() * 5) + 3));
-      quizQueue.splice(pos, 0, currentRoad);
+function checkName() {
+  if (waiting) { next(); return; }
+  const a = $('answer'), fb = $('name-fb'), val = a.value.trim();
+  if (!val) return;
+  S.total++;
+  if (accepted(val, current)) {
+    if (revealed) {
+      a.className = 'skip'; fb.className = 'feedback skip'; fb.textContent = `${current}. It'll come back around.`;
+      requeue();
     } else {
-      score.correct++; score.streak++; mastered.add(currentRoad);
-      input.className = 'state-ok'; fb.className = 'fb-ok'; fb.textContent = 'Correct! ' + currentRoad;
-      setRoadStyle(currentRoad, STYLE_CORRECT);
+      S.correct++; S.streak++; S.mastered.add(current);
+      a.className = 'ok'; fb.className = 'feedback ok'; fb.textContent = '✓ ' + current;
+      styleRoad(current, STYLE.correct, true);
     }
-    awaitingNext = true;
-    updateScore(); updateRoadList(); pendingTimer = setTimeout(nextQuestion, 1600);
+    waiting = true; pending = setTimeout(next, 1400);
   } else {
-    score.streak = 0; input.className = 'state-bad'; fb.className = 'fb-bad';
-    fb.textContent = 'Not quite — try again, or press Shift or See Name to reveal.'; updateScore();
+    S.streak = 0; a.className = 'bad'; fb.className = 'feedback bad';
+    fb.textContent = 'Not quite. Try again, or press Shift to see it.';
   }
+  updateProgress();
 }
 
-function seeRoadName() {
-  if (awaitingNext || learnRevealed) return;
-  learnRevealed = true;
-  const input = document.getElementById('answer-input');
-  const fb    = document.getElementById('feedback');
-  input.value     = '';
-  input.className = '';
-  fb.className    = 'fb-skip';
-  fb.textContent  = currentRoad + ' \u2014 type the name above to continue.';
-  setRoadStyle(currentRoad, STYLE_SKIP);
-  roadLayers[currentRoad]?.eachLayer(l => l.bringToFront?.());
-  input.focus();
+function reveal() {
+  if (waiting || revealed || !current || settings.how !== 'name') return;
+  revealed = true; S.streak = 0;
+  const a = $('answer'); a.value = ''; a.className = ''; a.focus();
+  $('name-fb').className = 'feedback skip';
+  $('name-fb').textContent = `${current}. Type it to continue.`;
+  styleRoad(current, STYLE.missed, true);
+  updateProgress();
 }
 
-function skipRoad() {
-  if (awaitingNext) return;
-  const input = document.getElementById('answer-input'), fb = document.getElementById('feedback');
-  score.total++; score.streak = 0;
-  input.value = currentRoad; input.className = 'state-skip'; fb.className = 'fb-skip';
-  fb.textContent = 'Answer: ' + currentRoad + ' — it will come back around.';
-  setRoadStyle(currentRoad, STYLE_SKIP);
-  quizQueue.splice(Math.floor(Math.random() * Math.min(5, quizQueue.length + 1)), 0, currentRoad);
-  updateScore(); awaitingNext = true; pendingTimer = setTimeout(nextQuestion, 2200);
+function requeue() {
+  // Put a missed road back a few questions from now
+  const pos = Math.max(0, S.queue.length - (2 + Math.floor(Math.random() * 3)));
+  S.queue.splice(pos, 0, current);
 }
 
-function showCompletion() {
-  const names = activeNames(), pct = score.total > 0 ? Math.round(score.correct / score.total * 100) : 0;
-  const el = document.getElementById('completion');
-  el.style.display = 'block';
-  el.textContent = `All ${names.length} roads mastered! Final score: ${score.correct}/${score.total} (${pct}%). Hit Reset to go again.`;
-  if (quizMode === 'find') document.getElementById('find-road-name').textContent = 'Quiz complete!';
-  else document.getElementById('question-text').textContent = 'Quiz complete — great work!';
-  if (currentRoad) setRoadStyle(currentRoad, STYLE_DEFAULT);
-}
-
-function updateRoadCountLabel() {
-  const lbl = document.getElementById('road-count-lbl'), showing = activeNames().length, total = roadNames.length;
-  lbl.textContent = showing < total ? `(${showing} of ${total})` : `(${total})`;
-}
-
-function updateScore() {
-  let masteredCount, totalRoads;
-  if (quizMode === 'spot') {
-    const pset    = spotActiveSet();
-    masteredCount = pset.filter(n => mastered.has(n)).length;
-    totalRoads    = pset.length;
-  } else if (quizMode === 'arterial') {
-    const pset    = artActiveSet();
-    masteredCount = pset.filter(n => mastered.has(n)).length;
-    totalRoads    = pset.length;
-  } else if (quizMode === 'artname') {
-    const pset    = artNameActiveSet();
-    masteredCount = pset.filter(n => mastered.has(n)).length;
-    totalRoads    = pset.length;
+/* Find the road */
+function onFindClick(e) {
+  if (!S || settings.how !== 'find' || waiting || !current) return;
+  map.off('click', onFindClick);
+  const { d, pt } = metresTo(current, e.latlng);
+  const ok = d <= FIND_THRESHOLD;
+  const dist = d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
+  findMarks.push(L.circleMarker(e.latlng, { radius: 9, color: ok ? '#4caf50' : '#e05252', fillOpacity: .75, weight: 2 }).addTo(map));
+  if (!ok && pt) findMarks.push(L.polyline([e.latlng, pt], { color: '#e05252', weight: 2, dashArray: '6 5', opacity: .7 }).addTo(map));
+  S.total++;
+  const fb = $('find-fb');
+  if (ok) {
+    S.correct++; S.streak++; S.mastered.add(current);
+    styleRoad(current, STYLE.correct, true);
+    fb.className = 'feedback ok'; fb.textContent = `✓ Nice, ${dist} away.`;
+    zoomTo(current);
+    pending = setTimeout(next, 2000);
   } else {
-    masteredCount = mastered.size;
-    totalRoads    = activeNames().length;
+    S.streak = 0; styleRoad(current, STYLE.missed, true);
+    fb.className = 'feedback bad'; fb.textContent = `✗ ${d <= 800 ? 'Close! ' : ''}${dist} away. It's highlighted in orange.`;
+    map.fitBounds(roadLayers[current].getBounds().extend(e.latlng), { padding: [60, 60] });
+    requeue();
   }
-  document.getElementById('val-correct').textContent  = score.correct;
-  document.getElementById('val-total').textContent    = score.total;
-  document.getElementById('val-streak').textContent   = score.streak;
-  document.getElementById('val-mastered').textContent = masteredCount;
-  const pct = totalRoads > 0 ? (masteredCount / totalRoads * 100).toFixed(0) : 0;
-  document.getElementById('progress-bar-fill').style.width = pct + '%';
-  document.getElementById('progress-label').textContent    = `${masteredCount} of ${totalRoads} roads mastered`;
-  const acc = score.total > 0 ? Math.round(score.correct / score.total * 100) : 0;
-  document.getElementById('header-stats').textContent = `${score.correct}/${score.total} correct (${acc}%)  |  Streak: ${score.streak}`;
+  waiting = true;
+  $('find-skip-link').textContent = 'Next →'; $('find-keys').textContent = 'Enter = next';
+  updateProgress();
 }
 
-function updateRoadList() {
-  const names = quizMode === 'spot' && spotOffset > 0
-    ? spotSortedRoads.slice(0, spotOffset)
-    : quizMode === 'arterial' && artOffset > 0
-      ? artRoads.slice(0, artOffset)
-      : quizMode === 'artname' && artNameOffset > 0
-        ? artNameRoads.slice(0, artNameOffset)
-        : activeNames();
-  const list = document.getElementById('road-list');
-  list.innerHTML = '';
-  for (const name of names) {
-    const div = document.createElement('div');
-    div.className   = 'road-item' + (mastered.has(name) ? ' mastered' : '');
-    div.textContent = (mastered.has(name) ? '\u2713 ' : '') + name;
-    list.appendChild(div);
-  }
+function skipFind() {
+  if (waiting) { next(); return; }
+  map.off('click', onFindClick);
+  S.total++; S.streak = 0;
+  styleRoad(current, STYLE.missed, true); zoomTo(current);
+  $('find-fb').className = 'feedback skip'; $('find-fb').textContent = 'Skipped. It\'s highlighted in orange.';
+  requeue(); waiting = true;
+  $('find-skip-link').textContent = 'Next →'; $('find-keys').textContent = 'Enter = next';
+  updateProgress();
 }
 
+/* Between batches / finished */
+function phaseDone() {
+  $('ask-name').hidden = $('ask-find').hidden = true;
+  const n = S.pool.length, seen = S.end, more = seen < n, nextN = Math.min(BATCH, n - seen);
+  let big = '🎉', msg, sub = '', go, goLabel, redoLabel = 'Redo these';
 
-// ── Select Arterials + Sides picker ──────────────────────────────────────────
-let _assChecked = new Set(); // tracks checkbox state while picker is open
+  const newBatch = () => { S.start = S.end; S.end = Math.min(S.end + BATCH, n); S.phase = 'new'; S.queue = []; };
+  const review = () => { S.phase = 'review'; S.mastered.clear(); S.queue = []; };
+  const pct = S.total ? Math.round(S.correct / S.total * 100) : 100;
+  const finished = () => {
+    big = '🏆'; msg = `All ${n} roads down!`; sub = `${S.correct} of ${S.total} right on the first try (${pct}%)`;
+    go = restartSession; goLabel = 'Go again'; redoLabel = null;
+  };
 
-function openArtSidesSelectPanel() {
-  // If filter is already active, clicking the button toggles it off
-  if (artSidesSelected) { clearArtSidesSelect(); startQuiz(); return; }
-  // Deactivate the arterials-only filter if on
-  if (arterialOnly) toggleArterial();
-
-  _assChecked = new Set();
-  document.getElementById('art-sides-select-panel').style.display = 'block';
-  const list   = document.getElementById('ass-list');
-  const search = document.getElementById('ass-search');
-  const count  = document.getElementById('ass-count');
-  const apply  = document.getElementById('ass-apply-btn');
-  const arterials = getArterials();
-  let allCb = null;
-
-  function updateCount() {
-    count.textContent = _assChecked.size;
-    apply.disabled    = _assChecked.size === 0;
-    if (allCb) allCb.checked = (_assChecked.size === arterials.length);
+  if (S.phase === 'all') finished();
+  else if (S.phase === 'new') {
+    const k = S.end - S.start;
+    if (S.start === 0 && more) { msg = `First ${k} down!`; sub = `Next: ${nextN} new roads`; go = newBatch; goLabel = `Next ${nextN} →`; }
+    else if (S.start === 0) finished();
+    else { msg = `Those ${k} are down!`; sub = `Next: review all ${seen} so far`; go = review; goLabel = `Review ${seen} →`; }
+  } else { // review
+    if (more) { big = '🔁'; msg = `Review done. You know all ${seen}.`; sub = `Next: ${nextN} new roads`; go = newBatch; goLabel = `Next ${nextN} →`; }
+    else finished();
   }
 
-  function makeAllRow() {
-    const div = document.createElement('div');
-    div.style.cssText = 'padding:6px 8px;border-radius:4px;border-bottom:1px solid #2a3050;margin-bottom:4px;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.82rem;font-weight:600;color:#e0e4f0;';
-    allCb = document.createElement('input');
-    allCb.type = 'checkbox';
-    allCb.checked = (_assChecked.size === arterials.length);
-    allCb.addEventListener('change', () => {
-      if (allCb.checked) { for (const a of arterials) _assChecked.add(a); }
-      else _assChecked.clear();
-      renderList(search.value);
-      updateCount();
-    });
-    const lbl = document.createElement('span');
-    lbl.textContent = 'All Arterials';
-    lbl.addEventListener('click', () => { allCb.checked = !allCb.checked; allCb.dispatchEvent(new Event('change')); });
-    div.appendChild(allCb); div.appendChild(lbl);
-    return div;
-  }
-
-  function renderList(filter) {
-    list.innerHTML = '';
-    list.appendChild(makeAllRow());
-    const q = filter.toLowerCase();
-    for (const name of arterials) {
-      if (q && !name.toLowerCase().includes(q)) continue;
-      const div = document.createElement('div');
-      const cb  = document.createElement('input');
-      cb.type = 'checkbox'; cb.checked = _assChecked.has(name);
-      cb.addEventListener('change', () => {
-        if (cb.checked) _assChecked.add(name); else _assChecked.delete(name);
-        div.className = 'ass-item' + (_assChecked.has(name) ? ' checked' : '');
-        updateCount();
-      });
-      const lbl = document.createElement('span');
-      lbl.textContent = name;
-      lbl.addEventListener('click', () => { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); });
-      div.className = 'ass-item' + (_assChecked.has(name) ? ' checked' : '');
-      div.appendChild(cb); div.appendChild(lbl);
-      list.appendChild(div);
-    }
-  }
-
-  search.value = '';
-  search.oninput = () => renderList(search.value);
-  updateCount();
-  renderList('');
-  search.focus();
+  const t = $('transition'); t.hidden = false;
+  t.innerHTML = `<div class="big">${big}</div><div class="msg"></div><div class="sub"></div>
+    <button class="btn" id="go-btn"></button>
+    <div class="tools">${redoLabel ? `<button class="link quiet" id="redo-link">${redoLabel}</button>` : ''}
+      <button class="link quiet" id="setup-link">Change setup</button></div>`;
+  t.querySelector('.msg').textContent = msg; t.querySelector('.sub').textContent = sub;
+  $('go-btn').textContent = goLabel;
+  $('go-btn').onclick = () => { if (go === restartSession) return restartSession(); go(); next(); };
+  $('redo-link')?.addEventListener('click', () => { activeSet().forEach(r => S.mastered.delete(r)); S.queue = []; next(); });
+  $('setup-link').onclick = endSession;
+  $('go-btn').focus();
+  if (settings.how === 'find') map.fitBounds(boundsOf(activeSet()), { padding: [30, 30] });
+  updateProgress();
 }
 
-function applyArtSidesSelect() {
-  if (_assChecked.size === 0) return;
-  artSidesSelected = new Set(_assChecked);
-  document.getElementById('art-sides-select-panel').style.display = 'none';
-  const btn    = document.getElementById('art-sides-select-btn');
-  const status = document.getElementById('art-sides-select-status');
-  btn.classList.add('active');
-  btn.textContent = '▶ Select Arterials + Sides ✓';
-  const n = activeNames().length;
-  status.style.display = 'block';
-  status.textContent   = `${n} side street${n !== 1 ? 's' : ''} from ${artSidesSelected.size} arterial${artSidesSelected.size !== 1 ? 's' : ''}`;
-  updateRoadCountLabel(); startQuiz();
-}
-// ── End Select Arterials + Sides picker ──────────────────────────────────────
+function updateProgress() {
+  if (!S) return;
+  const act = activeSet();
+  const done = S.pace === 'endless' ? 0 : act.filter(n => S.mastered.has(n)).length;
+  $('phase').textContent = S.pace === 'batch'
+    ? (S.phase === 'review' ? `🔁 Reviewing all ${S.end} of ${S.pool.length}` : `Learning roads ${S.start + 1}–${S.end} of ${S.pool.length}`)
+    : S.pace === 'endless' ? `🔁 Endless loop · ${S.pool.length} roads` : '';
+  $('bar').style.width = S.pace === 'endless' ? '0' : (act.length ? done / act.length * 100 : 0) + '%';
+  $('progress-text').textContent = S.pace === 'endless' ? '' : `${done} of ${act.length} correct`;
+  const acc = S.total ? Math.round(S.correct / S.total * 100) : 0;
+  $('stats').innerHTML = S.total ? `<b>${S.correct}</b>/${S.total} (${acc}%) · streak <b>${S.streak}</b>` : '';
 
-// ── Station Shift Review ──────────────────────────────────────────────────────
-
-function updateStationPhaseInfo() {
-  const el = document.getElementById('spot-phase-info');
-  if (!el || quizMode !== 'station' || !stationZone) return;
-  const tierLabel = stationTier === 'arterial_secondary' ? 'Arterials + Secondary' : 'Arterials';
-  const subLabel  = stationSub === 'cycle' ? 'Continuous Cycle' : 'Quiz';
-  el.textContent   = `🚒 ${stationZone.label} — ${tierLabel} — ${subLabel}`;
-  el.style.display = '';
-}
-
-function updateStationStartBtn() {
-  document.getElementById('station-start-btn').disabled = !stationZone;
-}
-
-function renderStationPicker() {
-  const list = document.getElementById('station-list');
-  list.innerHTML = '';
-  for (const zone of STATION_ZONES) {
-    const div = document.createElement('div');
-    div.className = 'station-item' + (stationZone?.id === zone.id ? ' active' : '');
-    const title = document.createElement('div');
-    title.textContent = zone.label;
-    const desc = document.createElement('div');
-    desc.className = 'station-item-desc';
-    desc.textContent = zone.desc;
-    div.appendChild(title); div.appendChild(desc);
-    div.addEventListener('click', () => { stationZone = zone; renderStationPicker(); updateStationStartBtn(); });
-    list.appendChild(div);
+  const list = $('road-list'); list.innerHTML = '';
+  const shown = S.pace === 'batch' ? S.pool.slice(0, S.end) : S.pool;
+  for (const n of [...shown].sort()) {
+    const d = document.createElement('div');
+    const ok = S.mastered.has(n);
+    d.className = ok ? 'done' : ''; d.textContent = (ok ? '✓ ' : '') + n;
+    d.onclick = () => highlightSearch(n);
+    list.appendChild(d);
   }
 }
 
-function showStationPicker() {
-  document.getElementById('learn-submenu-btns').style.display = 'none';
-  document.getElementById('station-picker').style.display     = 'block';
-  renderStationPicker();
-  updateStationStartBtn();
+/* Known roads */
+function toggleKnown() {
+  if (!current || settings.how !== 'name') return;
+  if (knownRoads.has(current)) { knownRoads.delete(current); toast('Removed from known roads'); }
+  else { knownRoads.add(current); toast(`★ Saved to known roads: ${current}`); }
+  try { localStorage.setItem(SITE.knownKey, JSON.stringify([...knownRoads])); } catch (_) {}
+  updateKnownLink(); $('answer').focus();
+}
+function updateKnownLink() {
+  $('known-link').textContent = current && knownRoads.has(current) ? '★ Known (undo)' : '☆ Mark as known';
 }
 
-function hideStationPicker() {
-  document.getElementById('station-picker').style.display     = 'none';
-  document.getElementById('learn-submenu-btns').style.display = '';
+/* ════════════════════════════════════════════════════════════════════
+   SEARCH (map overlay)
+   ════════════════════════════════════════════════════════════════════ */
+function clearSearchHL() {
+  if (!searched) return;
+  const back = searched === current && S ? STYLE.active
+    : S ? STYLE.base
+    : (computePool().names.includes(searched) ? STYLE.inSet : STYLE.faint);
+  styleRoad(searched, back); searched = null;
 }
-
-document.getElementById('learn-station-btn').addEventListener('click', showStationPicker);
-document.getElementById('station-back-btn').addEventListener('click', hideStationPicker);
-document.getElementById('station-tier-arterial-btn').addEventListener('click', () => {
-  stationTier = 'arterial';
-  document.getElementById('station-tier-arterial-btn').classList.add('active');
-  document.getElementById('station-tier-arterial-sec-btn').classList.remove('active');
-});
-document.getElementById('station-tier-arterial-sec-btn').addEventListener('click', () => {
-  stationTier = 'arterial_secondary';
-  document.getElementById('station-tier-arterial-sec-btn').classList.add('active');
-  document.getElementById('station-tier-arterial-btn').classList.remove('active');
-});
-document.getElementById('station-mode-quiz-btn').addEventListener('click', () => {
-  stationSub = 'quiz';
-  document.getElementById('station-mode-quiz-btn').classList.add('active');
-  document.getElementById('station-mode-cycle-btn').classList.remove('active');
-});
-document.getElementById('station-mode-cycle-btn').addEventListener('click', () => {
-  stationSub = 'cycle';
-  document.getElementById('station-mode-cycle-btn').classList.add('active');
-  document.getElementById('station-mode-quiz-btn').classList.remove('active');
-});
-document.getElementById('station-start-btn').addEventListener('click', () => {
-  if (!stationZone) return;
-  if (stationActiveNames().length === 0) {
-    const tierLabel = stationTier === 'arterial_secondary' ? 'arterials + secondary roads' : 'arterials';
-    alert(`No ${tierLabel} found in ${stationZone.label} — try the other road-class option.`);
-    return;
-  }
-  hideStationPicker();
-  setMode('station');
-});
-// ── End Station Shift Review ──────────────────────────────────────────────────
-
-// ── Search Roads ───────────────────────────────────────────────────────────────
-let searchedRoad = null;
-const SEARCH_RESULT_LIMIT = 10;
-
-function clearRoadSearchHighlight() {
-  if (searchedRoad) {
-    setRoadStyle(searchedRoad, searchedRoad === currentRoad ? STYLE_ACTIVE : STYLE_DEFAULT);
-    searchedRoad = null;
-  }
+function highlightSearch(name) {
+  clearSearchHL(); searched = name;
+  styleRoad(name, STYLE.search, true); zoomTo(name);
+  $('search-input').value = name; $('search-results').hidden = true; $('search-clear').hidden = false;
 }
-
-function highlightSearchedRoad(name) {
-  if (!roadLayers[name]) return;
-  clearRoadSearchHighlight();
-  searchedRoad = name;
-  setRoadStyle(name, STYLE_SEARCH);
-  roadLayers[name]?.eachLayer(l => l.bringToFront?.());
-  zoomToRoad(name);
-  document.getElementById('road-search-input').value = name;
-  document.getElementById('road-search-results').innerHTML = '';
-  document.getElementById('road-search-clear').style.display = '';
-}
-
-function clearRoadSearch() {
-  clearRoadSearchHighlight();
-  document.getElementById('road-search-input').value = '';
-  document.getElementById('road-search-results').innerHTML = '';
-  document.getElementById('road-search-clear').style.display = 'none';
-}
-
-function renderRoadSearchResults(query) {
-  const list = document.getElementById('road-search-results');
-  list.innerHTML = '';
-  if (!query) return;
-  const q = query.toLowerCase();
-  const matches = roadNames.filter(n => n.toLowerCase().includes(q)).slice(0, SEARCH_RESULT_LIMIT);
-  if (matches.length === 0) {
-    const empty = document.createElement('div');
-    empty.id = 'road-search-empty';
-    empty.textContent = 'No roads match.';
-    list.appendChild(empty);
-    return;
-  }
-  matches.forEach((name, i) => {
-    const div = document.createElement('div');
-    div.className   = 'search-result-item' + (i === 0 ? ' highlighted-active' : '');
-    div.textContent = name;
-    div.addEventListener('click', () => highlightSearchedRoad(name));
-    list.appendChild(div);
+function renderSearch() {
+  const q = $('search-input').value.trim().toLowerCase(), box = $('search-results');
+  $('search-clear').hidden = !q;
+  if (!q) { box.hidden = true; return; }
+  const hits = roadNames.filter(n => n.toLowerCase().includes(q)).slice(0, 10);
+  box.innerHTML = ''; box.hidden = false;
+  if (!hits.length) { box.innerHTML = '<div style="color:var(--dim);cursor:default">No roads match.</div>'; return; }
+  hits.forEach((n, i) => {
+    const d = document.createElement('div'); d.textContent = n; if (i === 0) d.className = 'hl';
+    d.onclick = () => highlightSearch(n); box.appendChild(d);
   });
 }
+$('search-input').oninput = renderSearch;
+$('search-input').onkeydown = e => {
+  if (e.key === 'Enter') { const f = $('search-results').querySelector('div.hl'); if (f) highlightSearch(f.textContent); }
+  if (e.key === 'Escape') { $('search-clear').click(); e.target.blur(); }
+};
+$('search-clear').onclick = () => { clearSearchHL(); $('search-input').value = ''; renderSearch(); };
 
-document.getElementById('road-search-input').addEventListener('input', e => {
-  document.getElementById('road-search-clear').style.display = e.target.value ? '' : 'none';
-  renderRoadSearchResults(e.target.value.trim());
+function onRoadClick(name, e) {
+  // Clicking a road outside a quiz tells you its name
+  if (S || settings.scope === 'spot' || !$('draw-overlay').hidden) return;
+  L.DomEvent.stopPropagation(e);
+  L.popup({ closeButton: false }).setLatLng(e.latlng).setContent(name).openOn(map);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   KEYBOARD + MISC
+   ════════════════════════════════════════════════════════════════════ */
+$('answer').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); checkName(); }
+  else if (e.key === 'Shift' || e.key === 'Escape') reveal();
+  else if (e.key === 'Meta' && !e.shiftKey && !e.altKey && !e.ctrlKey) toggleKnown();
 });
-document.getElementById('road-search-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') {
-    const q = e.target.value.trim().toLowerCase();
-    if (!q) return;
-    const match = roadNames.find(n => n.toLowerCase().includes(q));
-    if (match) highlightSearchedRoad(match);
-  }
-});
-document.getElementById('road-search-clear').addEventListener('click', clearRoadSearch);
-// ── End Search Roads ─────────────────────────────────────────────────────────
-
-document.getElementById('submit-btn').addEventListener('click', checkAnswer);
-document.getElementById('skip-btn').addEventListener('click',   skipRoad);
-document.getElementById('zoom-btn').addEventListener('click',   () => { if (currentRoad) zoomToRoad(currentRoad); });
-document.getElementById('reset-btn').addEventListener('click',  () => { if (confirm('Reset the quiz and start over?')) startQuiz(); });
-document.getElementById('arterial-btn').addEventListener('click',           toggleArterial);
-document.getElementById('art-sides-select-btn').addEventListener('click',   openArtSidesSelectPanel);
-document.getElementById('ass-apply-btn').addEventListener('click',          applyArtSidesSelect);
-document.getElementById('ass-cancel-btn').addEventListener('click', () => {
-  document.getElementById('art-sides-select-panel').style.display = 'none';
-});
-document.getElementById('area-btn').addEventListener('click',             enterSelectionMode);
-document.getElementById('learn-select-area-btn').addEventListener('click', enterSelectionMode);
-document.getElementById('clear-area-btn').addEventListener('click', clearAreaSelection);
-function completionPrimary() {
-  const el = document.getElementById('completion');
-  if (!el || el.style.display === 'none') return null;
-  return el.querySelector('.btn-primary');
-}
-
-function saveKnownRoads() {
-  try { localStorage.setItem(KNOWN_ROADS_KEY, JSON.stringify([...knownRoads])); } catch (_) {}
-}
-
-function showKnownToast(msg) {
-  const el = document.getElementById('known-toast');
-  el.textContent = msg;
-  el.style.opacity = '1';
-  if (_knownToastTimer) clearTimeout(_knownToastTimer);
-  _knownToastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2200);
-}
-
-function updateKnownBtn() {
-  const btn   = document.getElementById('known-btn');
-  const count = knownRoads.size;
-  btn.className = 'btn btn-known' + (knownRoadsOnly ? ' active' : '');
-  document.getElementById('known-count').textContent = count > 0 ? `(${count})` : '';
-  const st = document.getElementById('known-status');
-  if (knownRoadsOnly) {
-    const active = (activeRoadNames || roadNames).filter(n => knownRoads.has(n)).length;
-    st.style.display = 'block';
-    st.textContent   = `Quizzing ${active} known road${active !== 1 ? 's' : ''}`;
-  } else {
-    st.style.display = 'none';
-  }
-}
-
-function toggleKnownRoads() {
-  knownRoadsOnly = !knownRoadsOnly;
-  if (knownRoadsOnly && knownRoads.size === 0) {
-    knownRoadsOnly = false;
-    updateKnownBtn();
-    showKnownToast('No Known Roads yet — press ⌘ while viewing a road to add it');
-    return;
-  }
-  updateKnownBtn();
-  if (quizMode !== 'name') setMode('name');
-  else startQuiz();
-}
-
-document.getElementById('answer-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') {
-    const primary = completionPrimary();
-    if (primary) { e.preventDefault(); primary.click(); return; }
-    checkAnswer();
-  }
-  if (e.key === 'Escape') seeRoadName();
-  if (e.key === 'Meta' && !e.shiftKey && !e.altKey && !e.ctrlKey && currentRoad && quizMode !== 'find') {
-    const isNew = !knownRoads.has(currentRoad);
-    knownRoads.add(currentRoad);
-    saveKnownRoads();
-    updateKnownBtn();
-    showKnownToast(isNew ? `★ Added to Known Roads: ${currentRoad}` : `★ Already in Known Roads`);
-  }
-});
-// Enter confirms Review/Next batch when a completion panel is visible
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  const primary = completionPrimary();
-  if (primary) { e.preventDefault(); primary.click(); }
+  if (e.target.tagName === 'INPUT' && e.target.id !== 'answer') return;
+  if (e.target.tagName === 'SELECT') return;
+  if (!$('transition').hidden && e.key === 'Enter') { e.preventDefault(); $('go-btn').click(); return; }
+  if (S && settings.how === 'find' && !$('ask-find').hidden) {
+    if (e.key === 'Escape' && !waiting) skipFind();
+    else if (e.key === 'Enter' && waiting) next();
+  }
+  if (!S && e.key === 'Escape' && !$('draw-overlay').hidden) stopDrawing();
 });
-// Shift reveals the road name
-document.getElementById('answer-input').addEventListener('keydown', e => {
-  if (e.key === 'Shift') seeRoadName();
-});
-document.getElementById('mode-name-btn').addEventListener('click',  () => setMode('name'));
-document.getElementById('mode-find-btn').addEventListener('click',  () => setMode('find'));
-document.getElementById('mode-learn-btn').addEventListener('click', () => setMode('learn'));
-document.getElementById('learn-pick-btn').addEventListener('click',      enterSpotPickMode);
-document.getElementById('learn-random-btn').addEventListener('click',    pickRandomSpot);
-document.getElementById('learn-artname-btn').addEventListener('click',   () => setMode('artname'));
-document.getElementById('learn-arterial-btn').addEventListener('click',  showArterialPicker);
-document.getElementById('arterial-back-btn').addEventListener('click', () => {
-  document.getElementById('arterial-picker').style.display    = 'none';
-  document.getElementById('learn-submenu-btns').style.display = '';
-});
-document.getElementById('deep-branch-btn').addEventListener('click', () => {
-  deepBranch = !deepBranch;
-  const btn = document.getElementById('deep-branch-btn');
-  btn.textContent = `🌐 Include Small Streets: ${deepBranch ? 'ON' : 'OFF'}`;
-  btn.style.background   = deepBranch ? '#1a3a2a' : '#1a1f2e';
-  btn.style.color        = deepBranch ? '#4caf50' : '#5a6380';
-  btn.style.borderColor  = deepBranch ? '#3a7a4a' : '#2a3050';
-});
-document.getElementById('see-name-btn').addEventListener('click',   seeRoadName);
-document.getElementById('known-btn').addEventListener('click', toggleKnownRoads);
-document.getElementById('find-next-btn').addEventListener('click', () => {
-  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-  nextQuestion();
-});
-document.getElementById('find-skip-btn').addEventListener('click', skipFindRoad);
-document.addEventListener('keydown', e => {
-  if (quizMode === 'find' && e.key === 'Escape') skipFindRoad();
-});
+$('reveal-link').onclick = reveal;
+$('known-link').onclick = toggleKnown;
+$('find-skip-link').onclick = skipFind;
+map.on('click', e => { if (!S && settings.scope === 'spot' && !$('setup').hidden) setSpot(e.latlng); });
 
+function clearPending() { if (pending) { clearTimeout(pending); pending = null; } }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+let toastTimer = null;
+function toast(msg, warn) {
+  const t = $('toast'); t.textContent = msg; t.className = warn ? 'warn' : ''; t.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.opacity = 0, 2200);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   START
+   ════════════════════════════════════════════════════════════════════ */
 async function init() {
+  $('scope').querySelector('option[value="island"]').textContent = SITE.allLabel;
+  if (STATION_ZONES.length) {
+    for (const z of STATION_ZONES) {
+      const o = document.createElement('option'); o.value = z.id; o.textContent = `${z.label} (${z.desc})`;
+      $('station').appendChild(o);
+    }
+  } else {
+    $('scope').querySelector('option[value="station"]').remove();
+    if (settings.scope === 'station') settings.scope = 'island';
+  }
   try {
-    const data  = await fetchRoads();
-    roadsByName = parseRoads(data);
-    roadNames   = Object.keys(roadsByName).sort();
-
-    // Build arterial road list: roads with an arterial OSM type, plus any named overrides
-    arterialRoadNames = roadNames.filter(name =>
-      !ARTERIAL_EXCLUDE.has(name) && (
-        NAMED_ARTERIALS.has(name) ||
-        (roadHighwayTypes[name] && [...roadHighwayTypes[name]].some(t => ARTERIAL_TYPES.has(t)))
-      )
-    );
-
-    // Build arterials + side streets list: arterials + all roads sharing a node with any arterial
-    {
-      const artAndSidesSet = new Set(arterialRoadNames);
-      for (const artRoad of arterialRoadNames) {
-        for (const nodeId of (roadNodeIds[artRoad] || new Set())) {
-          for (const rn of (nodeToRoads[nodeId] || new Set())) {
-            artAndSidesSet.add(rn);
-          }
-        }
-      }
-      arterialAndSideNames = roadNames.filter(n => artAndSidesSet.has(n));
-    }
-
-    // Station Shift Review road-class tiers
-    stationArterialNames = roadNames.filter(name =>
-      !ARTERIAL_EXCLUDE.has(name) && (
-        NAMED_ARTERIALS.has(name) ||
-        (roadHighwayTypes[name] && [...roadHighwayTypes[name]].some(t => STATION_ARTERIAL_HWY_TYPES.has(t)))
-      )
-    );
-    // "+ Secondary" = arterials plus every road that shares a node (intersects) with one
-    {
-      const plusSet = new Set(stationArterialNames);
-      for (const artRoad of stationArterialNames) {
-        for (const nodeId of (roadNodeIds[artRoad] || new Set())) {
-          for (const rn of (nodeToRoads[nodeId] || new Set())) {
-            plusSet.add(rn);
-          }
-        }
-      }
-      stationArterialSecondaryNames = roadNames.filter(n => plusSet.has(n));
-    }
-
-    updateRoadCountLabel(); renderRoads(); updateRoadList(); updateKnownBtn();
-    document.getElementById('loading').style.display = 'none';
-    startQuiz();
+    parseRoads(await loadRoadData());
+    buildClasses();
+    renderRoads();
+    settings.arterials = settings.arterials.filter(a => arterialSet.has(a));
+    $('loading').style.display = 'none';
+    renderSetup();
   } catch (err) {
-    document.getElementById('loading').innerHTML = `
-      <div style="color:#e05252;font-size:1rem;margin-bottom:8px;">Failed to load road data</div>
-      <div style="color:#5a6380;font-size:0.82rem;max-width:300px;text-align:center;margin-bottom:16px;">${err.message}</div>
-      <button onclick="location.reload()" style="padding:9px 22px;background:#e05252;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:0.9rem;">Retry</button>`;
+    $('loading').innerHTML = `<div style="color:var(--red);font-size:1rem;margin-bottom:8px">Couldn't load road data</div>
+      <div style="color:var(--dim);font-size:.82rem;max-width:300px;text-align:center;margin-bottom:16px"></div>
+      <button onclick="location.reload()" class="btn" style="width:auto;padding:9px 22px">Retry</button>`;
+    $('loading').children[1].textContent = err.message;
   }
 }
 init();

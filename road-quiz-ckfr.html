@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CKFR Road Quiz</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #12151c; --panel: #1a1f2e; --card: #20273a; --line: #2a3050;
+    --text: #dde1ea; --muted: #8a92a9; --dim: #5a6380;
+    --red: #e05252; --green: #4caf50; --orange: #ff9800; --blue: #4a90e2;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* Header */
+  #header {
+    background: var(--panel); border-bottom: 2px solid var(--line);
+    padding: 10px 18px; display: flex; align-items: center; gap: 14px; flex-shrink: 0;
+  }
+  #header h1 { font-size: 1.05rem; font-weight: 700; color: var(--red); letter-spacing: .5px; white-space: nowrap; }
+  #header h1 a { color: inherit; text-decoration: none; }
+  #header h1 span { color: var(--dim); font-weight: 600; }
+  #stats { margin-left: auto; font-size: .85rem; color: var(--muted); white-space: nowrap; }
+  #stats b { color: var(--text); }
+
+  #main { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+  #map { flex: 1; min-width: 0; position: relative; }
+  #map.picking .leaflet-container, #map.picking { cursor: crosshair; }
+
+  /* Floating map search */
+  #map-search { position: absolute; top: 10px; right: 10px; z-index: 1000; width: 240px; }
+  #search-input {
+    width: 100%; padding: 8px 30px 8px 11px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(26,31,46,.95); font-size: .85rem; outline: none; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+  #search-input:focus { border-color: var(--red); }
+  #search-clear {
+    position: absolute; right: 6px; top: 6px; background: none; border: none; color: var(--dim);
+    font-size: 1.1rem; cursor: pointer; padding: 0 4px;
+  }
+  #search-results {
+    margin-top: 4px; background: rgba(26,31,46,.97); border: 1px solid var(--line); border-radius: 8px;
+    max-height: 240px; overflow-y: auto;
+  }
+  #search-results div { padding: 7px 11px; font-size: .82rem; cursor: pointer; }
+  #search-results div:hover, #search-results div.hl { background: var(--line); }
+
+  /* Map banner (instructions while picking / drawing) */
+  #map-banner {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(30,26,16,.95); color: var(--orange); border: 1px solid #6a5a2a; border-radius: 8px;
+    padding: 7px 14px; font-size: .85rem; font-weight: 600; pointer-events: none; white-space: nowrap;
+  }
+  #draw-overlay { position: absolute; inset: 0; z-index: 900; cursor: crosshair; touch-action: none; }
+
+  /* Sidebar */
+  #side {
+    width: 320px; flex-shrink: 0; background: var(--panel); border-left: 2px solid var(--line);
+    overflow-y: auto; padding: 16px;
+  }
+  #side::-webkit-scrollbar { width: 4px; }
+  #side::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+  h2 { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin-bottom: 12px; }
+
+  .field { display: block; margin-bottom: 12px; }
+  .field > span { display: block; font-size: .75rem; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+  select, .text-input {
+    width: 100%; padding: 9px 10px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--bg); font-size: .9rem; outline: none;
+  }
+  select:focus, .text-input:focus { border-color: var(--red); }
+  select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+    background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; cursor: pointer; }
+
+  .seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 3px; }
+  .seg button { flex: 1; border: none; background: none; padding: 7px 6px; border-radius: 5px; cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--dim); }
+  .seg button.on { background: var(--line); color: var(--text); }
+
+  .extra { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 11px; margin: -4px 0 12px; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+  .extra .ok { color: var(--green); }
+  .extra .warn { color: var(--orange); }
+  .link { background: none; border: none; color: var(--blue); cursor: pointer; font-size: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+  .link:hover { color: #7ab0f0; }
+  .link.quiet { color: var(--dim); }
+  .link.quiet:hover { color: var(--muted); }
+
+  #art-list { max-height: 190px; overflow-y: auto; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+  #art-list label { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; color: #c5cde8; }
+  #art-list label.on { color: var(--green); }
+  .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; cursor: pointer; color: #c5cde8; }
+
+  #setup-count { font-size: .8rem; color: var(--dim); text-align: center; margin: 4px 0 8px; min-height: 1.2em; }
+  .btn {
+    display: block; width: 100%; padding: 11px; border: none; border-radius: 8px; cursor: pointer;
+    font-size: .95rem; font-weight: 700; background: var(--red); color: #fff; transition: opacity .15s, transform .1s;
+  }
+  .btn:hover { opacity: .9; } .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .35; cursor: default; transform: none; }
+
+  /* Quiz panel */
+  .quiz-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  #quiz-label { font-size: .78rem; color: var(--muted); line-height: 1.35; }
+  #phase { font-size: .75rem; color: var(--blue); margin-bottom: 6px; min-height: 1em; }
+  .track { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  #bar { height: 100%; width: 0; background: var(--green); transition: width .4s; }
+  #progress-text { font-size: .72rem; color: var(--dim); text-align: right; margin: 4px 0 14px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .prompt { font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
+  #answer {
+    width: 100%; padding: 11px 12px; border-radius: 7px; border: 2px solid var(--line); background: var(--bg);
+    font-size: 1rem; outline: none; transition: border-color .15s;
+  }
+  #answer:focus { border-color: var(--red); }
+  #answer.ok { border-color: var(--green); background: #141e14; }
+  #answer.bad { border-color: var(--red); background: #1e1414; }
+  #answer.skip { border-color: var(--orange); background: #1e1a14; }
+  #find-name { font-size: 1.15rem; font-weight: 700; text-align: center; padding: 12px 8px; background: var(--bg); border-radius: 7px; }
+  .feedback { font-size: .84rem; line-height: 1.4; border-radius: 6px; padding: 7px 9px; margin-top: 9px; }
+  .feedback.ok { background: #142014; color: #66bb6a; border: 1px solid #3a6a3a; }
+  .feedback.bad { background: #201414; color: #ef5350; border: 1px solid #6a3a3a; }
+  .feedback.skip { background: #1e1a10; color: #ffa726; border: 1px solid #6a5a2a; }
+  .feedback:empty { display: none; }
+  .tools { display: flex; gap: 14px; justify-content: center; margin-top: 11px; font-size: .78rem; }
+  .keys { font-size: .7rem; color: #3e4566; text-align: center; margin-top: 7px; }
+
+  #transition { text-align: center; }
+  #transition .big { font-size: 1.6rem; margin-bottom: 4px; }
+  #transition .msg { font-size: .92rem; color: #c5e8c7; margin-bottom: 4px; line-height: 1.4; }
+  #transition .sub { font-size: .8rem; color: var(--muted); margin-bottom: 12px; }
+  #transition .tools { margin-top: 10px; }
+
+  details { margin-top: 16px; }
+  summary { font-size: .75rem; font-weight: 600; color: var(--dim); cursor: pointer; padding: 4px 0; }
+  #road-list { max-height: 220px; overflow-y: auto; margin-top: 6px; }
+  #road-list div { font-size: .78rem; padding: 3px 0; color: #4a5070; border-bottom: 1px solid var(--panel); cursor: pointer; }
+  #road-list div:hover { color: var(--muted); }
+  #road-list div.done { color: var(--green); }
+
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 3000;
+    background: #142014; color: #66bb6a; border: 1px solid #3a7a4a; border-radius: 8px;
+    padding: 8px 16px; font-size: .84rem; font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  #toast.warn { background: #1e1a10; color: #ffa726; border-color: #6a5a2a; }
+
+  .recenter a { font-size: 17px; line-height: 30px !important; font-weight: 700; }
+
+  #loading {
+    position: fixed; inset: 0; background: var(--bg); z-index: 9999;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  }
+  .spinner { width: 44px; height: 44px; border: 4px solid var(--line); border-top-color: var(--red); border-radius: 50%; animation: spin .75s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading-msg { color: var(--dim); font-size: .9rem; }
+  #loading-sub { color: #3a4060; font-size: .78rem; }
+
+  @media (max-width: 640px) {
+    #main { flex-direction: column; }
+    #side { width: 100%; border-left: none; border-top: 2px solid var(--line); max-height: 50vh; padding: 12px; }
+    #map { min-height: 200px; }
+    #map-search { width: calc(100% - 64px); }
+    .keys { display: none; }
+    #header { padding: 8px 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="loading">
+  <div class="spinner"></div>
+  <div id="loading-msg">Loading Central Kitsap road data…</div>
+  <div id="loading-sub">This takes a few seconds.</div>
+</div>
+
+<div id="header">
+  <h1><a href="index.html">BI Roads</a> <span>/ CKFR</span> <span>/ Road Quiz</span></h1>
+  <div id="stats"></div>
+</div>
+
+<div id="main">
+  <div id="map">
+    <div id="draw-overlay" hidden></div>
+    <div id="map-banner" hidden></div>
+    <div id="map-search">
+      <input id="search-input" type="text" placeholder="Find a road…" autocomplete="off" spellcheck="false" />
+      <button id="search-clear" hidden>&times;</button>
+      <div id="search-results" hidden></div>
+    </div>
+  </div>
+
+  <aside id="side">
+    <!-- ───────────── SETUP ───────────── -->
+    <section id="setup">
+      <h2>Set up your quiz</h2>
+
+      <label class="field"><span>Study</span>
+        <select id="scope">
+          <option value="island">Whole district</option>
+          <option value="station">A station's district</option>
+          <option value="spot">Roads near a spot</option>
+          <option value="area">An area I draw</option>
+          <option value="sides">Side streets off arterials</option>
+          <option value="known" id="known-opt">My known roads</option>
+        </select>
+      </label>
+
+      <div id="extra-station" class="extra" hidden>
+        <select id="station"></select>
+      </div>
+      <div id="extra-spot" class="extra" hidden></div>
+      <div id="extra-area" class="extra" hidden></div>
+      <div id="extra-sides" class="extra" hidden>
+        <input id="art-search" class="text-input" type="text" placeholder="Search arterials…" autocomplete="off" spellcheck="false" />
+        <div id="art-list"></div>
+        <div style="margin-top:6px;display:flex;justify-content:space-between;">
+          <span id="art-count"></span>
+          <button class="link quiet" id="art-clear">Clear</button>
+        </div>
+        <label class="check-row"><input type="checkbox" id="deep" /> Include smaller streets further in</label>
+      </div>
+      <div id="extra-known" class="extra" hidden></div>
+
+      <label class="field" id="roads-field"><span>Roads</span>
+        <select id="roads">
+          <option value="all">All roads</option>
+          <option value="art">Arterials only</option>
+          <option value="artconn">Arterials + streets that connect</option>
+        </select>
+      </label>
+
+      <div class="field"><span>Quiz type</span>
+        <div class="seg" id="how">
+          <button data-v="name">Name the road</button>
+          <button data-v="find">Find the road</button>
+        </div>
+      </div>
+
+      <label class="field"><span>Pace</span>
+        <select id="pace">
+          <option value="batch">5 at a time, building up</option>
+          <option value="all">All at once</option>
+          <option value="endless">Endless loop (never ends)</option>
+        </select>
+      </label>
+
+      <div id="setup-count"></div>
+      <button class="btn" id="start-btn">Start</button>
+    </section>
+
+    <!-- ───────────── QUIZ ───────────── -->
+    <section id="quiz" hidden>
+      <div class="quiz-top">
+        <div id="quiz-label"></div>
+        <button class="link quiet" id="back-btn">Change&nbsp;setup</button>
+      </div>
+      <div id="phase"></div>
+      <div class="track"><div id="bar"></div></div>
+      <div id="progress-text"></div>
+
+      <div id="ask-name" class="card" hidden>
+        <div class="prompt">What's the road highlighted in red?</div>
+        <input id="answer" type="text" placeholder="Type the road name…" autocomplete="off" spellcheck="false" />
+        <div id="name-fb" class="feedback"></div>
+        <div class="tools">
+          <button class="link quiet" id="reveal-link">Show me</button>
+          <button class="link quiet" id="known-link">☆ Mark as known</button>
+        </div>
+        <div class="keys">Enter = check · Shift or Esc = show me · ⌘ = mark known</div>
+      </div>
+
+      <div id="ask-find" class="card" hidden>
+        <div class="prompt">Click on the map where this road is:</div>
+        <div id="find-name"></div>
+        <div id="find-fb" class="feedback"></div>
+        <div class="tools">
+          <button class="link quiet" id="find-skip-link">Skip</button>
+        </div>
+        <div class="keys" id="find-keys">Esc = skip</div>
+      </div>
+
+      <div id="transition" class="card" hidden></div>
+
+      <details>
+        <summary id="list-summary">Roads in this set</summary>
+        <div id="road-list"></div>
+      </details>
+    </section>
+  </aside>
+</div>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="roads-ckfr.js"></script>
+<script>
+/* ════════════════════════════════════════════════════════════════════
+   SITE SETTINGS — the only part that differs between the BI and CKFR versions
+   ════════════════════════════════════════════════════════════════════ */
+const SITE = {
+  center: [47.621, -122.807], zoom: 11,
+  allLabel: 'Whole district',
+  // Live-server fallback, used only if roads-ckfr.js is missing.
+  // OSM relation 2337450 = "Central Kitsap Fire District" (area id = relation + 3,600,000,000)
+  overpassArea: 'area(3602337450)->.district;',
+  cacheKey: 'ckfr_roads_compact_v2',
+  knownKey: 'ckfr-known-roads',
+  settingsKey: 'ckfr-quiz-settings-v2',
+};
+
+// Merge OSM segments whose names differ but are really one road. Add CK quirks here.
+const ROAD_NAME_ALIASES = {};
+// Roads never treated as arterials, and roads always treated as arterials.
+const ARTERIAL_EXCLUDE = new Set([]);
+const NAMED_ARTERIALS = new Set([]);
+
+// Station service areas. Add CKFR stations here to turn on the "A station's district" option, e.g.
+// { id: 'station51', label: 'Station 51 — Silverdale', desc: 'short description',
+//   bounds: { south: 47.62, north: 47.68, west: -122.73, east: -122.66 } },
+const STATION_ZONES = [];
+
+/* ════════════════════════════════════════════════════════════════════
+   CONFIG
+   ════════════════════════════════════════════════════════════════════ */
+const BATCH = 5;
+const FIND_THRESHOLD = 500; // metres — a click this close counts as correct
+
+const ARTERIAL_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+// Station mode uses a stricter "arterial" (no tertiary), matching the old Station Shift Review.
+const STATION_ARTERIAL_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary']);
+
+const STYLE = {
+  base:    { color: '#5577aa', weight: 2.5, opacity: 0.7 },
+  faint:   { color: '#8a96b0', weight: 2,   opacity: 0.45 },
+  inSet:   { color: '#3b6fd0', weight: 3,   opacity: 0.9 },
+  active:  { color: '#e05252', weight: 6,   opacity: 1 },
+  correct: { color: '#4caf50', weight: 6,   opacity: 1 },
+  missed:  { color: '#ff9800', weight: 5,   opacity: 1 },
+  arterial:{ color: '#ff9800', weight: 6,   opacity: 0.9 },
+  search:  { color: '#e0b800', weight: 6,   opacity: 1, dashArray: '4 4' },
+  box:     { color: '#ff9800', weight: 2, dashArray: '6 4', fillColor: '#ff9800', fillOpacity: 0.07, interactive: false },
+};
+
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+
+/* ════════════════════════════════════════════════════════════════════
+   STATE
+   ════════════════════════════════════════════════════════════════════ */
+const $ = id => document.getElementById(id);
+const map = L.map('map', { center: SITE.center, zoom: SITE.zoom, maxZoom: 18 });
+// Esri light-gray base map: free, no key needed, works when opened as a file, and has no street labels
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  maxNativeZoom: 16, maxZoom: 18,
+}).addTo(map);
+
+let roadsByName = {}, roadLayers = {}, roadNames = [], roadTypes = {};
+let nodeToRoads = {}, roadNodes = {};
+let arterialSet = new Set(), arterialConnSet = new Set();
+let stationArtSet = new Set(), stationArtConnSet = new Set();
+const knownRoads = new Set(JSON.parse(localStorage.getItem(SITE.knownKey) || '[]'));
+
+const settings = Object.assign({
+  scope: 'island', station: STATION_ZONES[0]?.id, roads: 'all', how: 'name', pace: 'all',
+  arterials: [], deep: false,
+}, JSON.parse(localStorage.getItem(SITE.settingsKey) || '{}'));
+let spot = null, area = null;        // not remembered between visits
+let spotMarker = null, areaRect = null, stationRect = null;
+
+let S = null;                        // the running quiz session
+let current = null;                  // road currently being asked
+let waiting = false;                 // answered, waiting for auto-advance
+let revealed = false;
+let pending = null;                  // auto-advance timer
+let findMarks = [];
+let searched = null;
+
+/* ════════════════════════════════════════════════════════════════════
+   DATA
+   Road data comes from the roads-*.js file saved next to this page.
+   The live OpenStreetMap servers are only a fallback if that file is missing.
+   Compact form: { w: [[name, highway, [nodeIds…]], …], n: { id: [lat, lon] } }
+   ════════════════════════════════════════════════════════════════════ */
+function compact(data) {
+  const w = [], n = {};
+  for (const el of data.elements) {
+    if (el.type === 'node') n[el.id] = [+el.lat.toFixed(5), +el.lon.toFixed(5)];
+    else if (el.type === 'way' && el.tags?.name) w.push([el.tags.name, el.tags.highway, el.nodes]);
+  }
+  return { w, n };
+}
+
+async function loadRoadData() {
+  if (window.ROAD_DATA) return window.ROAD_DATA;
+  try {
+    const raw = localStorage.getItem(SITE.cacheKey);
+    if (raw) {
+      const { ts, data } = JSON.parse(raw);
+      if (Date.now() - ts < CACHE_MAX_AGE) return data;
+    }
+  } catch (_) {}
+  $('loading-sub').textContent = 'Fetching from OpenStreetMap. This can take a while.';
+  const query = `[out:json][timeout:90];${SITE.overpassArea}
+(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|road)$"]["name"](area.district););
+out body;>;out skel qt;`;
+  for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
+    if (i > 0) {
+      $('loading-msg').textContent = `Trying backup server ${i + 1} of ${OVERPASS_ENDPOINTS.length}…`;
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    try {
+      const resp = await fetch(OVERPASS_ENDPOINTS[i], {
+        method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: query, signal: AbortSignal.timeout(100000),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} from Overpass`);
+      const raw = await resp.json();
+      // A blocked or broken server can answer "OK" with no roads in it, so check before trusting it
+      if (!raw.elements?.some(e => e.type === 'way')) throw new Error(raw.error || raw.remark || 'Map server sent back no roads');
+      const data = compact(raw);
+      try { localStorage.setItem(SITE.cacheKey, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
+      return data;
+    } catch (e) { if (i === OVERPASS_ENDPOINTS.length - 1) throw new Error('The map data servers are busy. Wait a minute and retry.'); }
+  }
+}
+
+function parseRoads({ w, n }) {
+  for (const [rawName, highway, nodeIds] of w) {
+    const name = ROAD_NAME_ALIASES[rawName] ?? rawName;
+    const coords = nodeIds.map(id => n[id]).filter(Boolean);
+    if (coords.length < 2) continue;
+    (roadsByName[name] ||= []).push(coords);
+    (roadTypes[name] ||= new Set()).add(highway);
+    roadNodes[name] ||= new Set();
+    for (const id of nodeIds) {
+      roadNodes[name].add(id);
+      (nodeToRoads[id] ||= new Set()).add(name);
+    }
+  }
+  roadNames = Object.keys(roadsByName).sort();
+}
+
+function neighbours(name) {
+  const out = new Set();
+  for (const id of roadNodes[name] || []) for (const r of nodeToRoads[id] || []) if (r !== name) out.add(r);
+  return out;
+}
+function buildClasses() {
+  const isArt = types => name => !ARTERIAL_EXCLUDE.has(name) &&
+    (NAMED_ARTERIALS.has(name) || [...(roadTypes[name] || [])].some(t => types.has(t)));
+  const withConn = set => { const s = new Set(set); for (const a of set) for (const r of neighbours(a)) s.add(r); return s; };
+  arterialSet = new Set(roadNames.filter(isArt(ARTERIAL_TYPES)));
+  arterialConnSet = withConn(arterialSet);
+  stationArtSet = new Set(roadNames.filter(isArt(STATION_ARTERIAL_TYPES)));
+  stationArtConnSet = withConn(stationArtSet);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   MAP HELPERS
+   ════════════════════════════════════════════════════════════════════ */
+function renderRoads() {
+  for (const [name, segs] of Object.entries(roadsByName)) {
+    const layer = L.featureGroup(segs.map(c => L.polyline(c, { ...STYLE.base }))).addTo(map);
+    layer.on('click', e => onRoadClick(name, e));
+    roadLayers[name] = layer;
+  }
+}
+function styleRoad(name, style, front) {
+  const l = roadLayers[name]; if (!l) return;
+  l.eachLayer(p => p.setStyle(style));
+  if (front) l.eachLayer(p => p.bringToFront());
+}
+function zoomTo(name) {
+  const l = roadLayers[name]; if (!l) return;
+  const b = l.getBounds(); if (b.isValid()) map.fitBounds(b, { padding: [80, 80], maxZoom: 15 });
+}
+function boundsOf(names) {
+  const b = L.latLngBounds([]);
+  for (const n of names) { const l = roadLayers[n]; if (l) b.extend(l.getBounds()); }
+  return b;
+}
+function roadsIn(bounds) {
+  return roadNames.filter(n => roadsByName[n].some(seg => seg.some(([la, lo]) => bounds.contains([la, lo]))));
+}
+function metresTo(name, latlng) {
+  let best = Infinity, pt = null;
+  for (const seg of roadsByName[name]) for (const [la, lo] of seg) {
+    const d = latlng.distanceTo([la, lo]); if (d < best) { best = d; pt = L.latLng(la, lo); }
+  }
+  return { d: best, pt };
+}
+function clearFindMarks() { findMarks.forEach(m => map.removeLayer(m)); findMarks = []; }
+function zoneBounds(z) { const b = z.bounds; return L.latLngBounds([b.south, b.west], [b.north, b.east]); }
+
+// Zoom-to-current-road button under the +/− control
+const Recenter = L.Control.extend({
+  options: { position: 'topleft' },
+  onAdd() {
+    const div = L.DomUtil.create('div', 'leaflet-bar recenter');
+    div.innerHTML = '<a href="#" title="Zoom to current road" role="button">⌖</a>';
+    L.DomEvent.on(div, 'click', e => {
+      L.DomEvent.stop(e);
+      if (S && current && settings.how === 'name') zoomTo(current);
+      else if (S) map.fitBounds(boundsOf(S.pool), { padding: [30, 30] });
+      else map.setView(SITE.center, SITE.zoom);
+    });
+    return div;
+  },
+});
+map.addControl(new Recenter());
+
+/* ════════════════════════════════════════════════════════════════════
+   WHICH ROADS ARE IN THE SET
+   ════════════════════════════════════════════════════════════════════ */
+function zone() { return STATION_ZONES.find(z => z.id === settings.station) || STATION_ZONES[0]; }
+
+function sideStreets(arts, deep) {
+  const out = [], seen = new Set(arts);
+  for (const a of arts) {
+    let found;
+    if (!deep) {
+      found = [...neighbours(a)].filter(r => !arterialSet.has(r));
+    } else {
+      // flood-fill through small streets, stopping at other arterials
+      const visited = new Set([a]), q = [a];
+      while (q.length) for (const r of neighbours(q.shift())) {
+        if (visited.has(r)) continue;
+        visited.add(r); if (!arterialSet.has(r)) q.push(r);
+      }
+      found = [...visited].filter(r => r !== a && !arterialSet.has(r));
+    }
+    for (const r of found.sort()) if (!seen.has(r)) { seen.add(r); out.push(r); }
+  }
+  return out;
+}
+
+// Returns { names, ordered } — ordered = keep this order for "5 at a time"
+function computePool() {
+  let names, ordered = false;
+  switch (settings.scope) {
+    case 'island':  names = [...roadNames]; break;
+    case 'station': names = roadsIn(zoneBounds(zone())); break;
+    case 'spot':    if (!spot) return { names: [], why: 'Click the map to drop a pin first.' };
+                    names = [...roadNames]; ordered = true; break;
+    case 'area':    if (!area) return { names: [], why: 'Draw a box on the map first.' };
+                    names = roadsIn(area); break;
+    case 'sides':   if (!settings.arterials.length) return { names: [], why: 'Pick at least one arterial.' };
+                    return { names: sideStreets(settings.arterials, settings.deep), ordered: true };
+    case 'known':   names = roadNames.filter(n => knownRoads.has(n));
+                    if (!names.length) return { names, why: 'No known roads saved yet.' };
+                    break;
+  }
+  if (settings.roads !== 'all') {
+    const st = settings.scope === 'station';
+    const set = settings.roads === 'art' ? (st ? stationArtSet : arterialSet) : (st ? stationArtConnSet : arterialConnSet);
+    names = names.filter(n => set.has(n));
+  }
+  if (settings.scope === 'spot') {
+    const cos = Math.cos(spot.lat * Math.PI / 180), dist = {};
+    for (const n of names) {
+      let m = Infinity;
+      for (const seg of roadsByName[n]) for (const [la, lo] of seg) {
+        const d = (la - spot.lat) ** 2 + ((lo - spot.lng) * cos) ** 2; if (d < m) m = d;
+      }
+      dist[n] = m;
+    }
+    names.sort((a, b) => dist[a] - dist[b]);
+  }
+  return { names, ordered };
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   SETUP PANEL
+   ════════════════════════════════════════════════════════════════════ */
+const SCOPE_DEFAULT_PACE = { spot: 'batch', sides: 'batch' };
+
+function saveSettings() { try { localStorage.setItem(SITE.settingsKey, JSON.stringify(settings)); } catch (_) {} }
+
+function renderSetup() {
+  $('scope').value = settings.scope;
+  $('roads').value = settings.roads;
+  $('pace').value = settings.pace;
+  $('deep').checked = settings.deep;
+  document.querySelectorAll('#how button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.how));
+  for (const s of ['station', 'spot', 'area', 'sides', 'known']) $('extra-' + s).hidden = settings.scope !== s;
+  $('roads-field').hidden = settings.scope === 'sides';
+  $('known-opt').textContent = `My known roads (${knownRoads.size})`;
+
+  if (settings.scope === 'station') $('station').value = settings.station;
+  if (settings.scope === 'spot') {
+    $('extra-spot').innerHTML = spot
+      ? `<span class="ok">📍 Pin dropped.</span> Click the map to move it, or <button class="link" id="rand-spot">pick a random spot</button>.`
+      : `<span class="warn">Click the map to drop a pin</span>, or <button class="link" id="rand-spot">pick a random spot</button>. Closest roads come first.`;
+    $('rand-spot').onclick = randomSpot;
+  }
+  if (settings.scope === 'area') {
+    $('extra-area').innerHTML = area
+      ? `<span class="ok">◻ Area drawn.</span> <button class="link" id="redraw">Draw a new box</button>`
+      : `<span class="warn">Drag on the map to draw a box.</span> Esc to cancel.`;
+    $('redraw')?.addEventListener('click', startDrawing);
+  }
+  if (settings.scope === 'sides') renderArterialList();
+  if (settings.scope === 'known') {
+    $('extra-known').innerHTML = knownRoads.size
+      ? `${knownRoads.size} road${knownRoads.size === 1 ? '' : 's'} saved. During a quiz, press ⌘ or tap ☆ to save the current road.`
+      : `<span class="warn">No known roads yet.</span> During a quiz, press ⌘ or tap ☆ to save the road you're looking at.`;
+  }
+  updateMapForSetup();
+  updatePreview();
+}
+
+function renderArterialList() {
+  const q = $('art-search').value.trim().toLowerCase();
+  const chosen = new Set(settings.arterials);
+  const list = $('art-list'); list.innerHTML = '';
+  const arts = [...arterialSet].sort();
+  for (const a of arts) {
+    if (q && !a.toLowerCase().includes(q)) continue;
+    const lab = document.createElement('label');
+    lab.className = chosen.has(a) ? 'on' : '';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = chosen.has(a);
+    cb.onchange = () => {
+      settings.arterials = cb.checked ? [...settings.arterials, a] : settings.arterials.filter(x => x !== a);
+      lab.className = cb.checked ? 'on' : ''; saveSettings(); updateArtCount(); updateMapForSetup(); updatePreview();
+    };
+    lab.append(cb, document.createTextNode(a));
+    list.appendChild(lab);
+  }
+  updateArtCount();
+}
+function updateArtCount() {
+  const n = settings.arterials.length;
+  $('art-count').textContent = n ? `${n} selected` : 'Tick one or more';
+  $('art-clear').hidden = !n;
+}
+
+// Light up the roads that will be quizzed, and show the station box / pin / area
+function updateMapForSetup() {
+  if (stationRect) { map.removeLayer(stationRect); stationRect = null; }
+  if (spotMarker && settings.scope !== 'spot') { map.removeLayer(spotMarker); spotMarker = null; }
+  if (areaRect && settings.scope !== 'area') { map.removeLayer(areaRect); areaRect = null; }
+  if (settings.scope === 'spot' && spot && !spotMarker) placeSpotMarker();
+  if (settings.scope === 'area' && area && !areaRect) areaRect = L.rectangle(area, STYLE.box).addTo(map);
+  if (settings.scope === 'station') stationRect = L.rectangle(zoneBounds(zone()), STYLE.box).addTo(map);
+
+  $('map').classList.toggle('picking', settings.scope === 'spot');
+  const drawingNeeded = settings.scope === 'area' && !area;
+  if (drawingNeeded) startDrawing(); else if (settings.scope !== 'area') stopDrawing();
+  showBanner(settings.scope === 'spot' && !spot ? '📍 Click the map to drop a pin' : drawingNeeded ? '◻ Drag to draw a box' : '');
+}
+
+function updatePreview() {
+  const { names, why } = computePool();
+  const inSet = new Set(names);
+  for (const n of roadNames) styleRoad(n, inSet.has(n) ? STYLE.inSet : STYLE.faint);
+  if (settings.scope === 'sides') for (const a of settings.arterials) styleRoad(a, STYLE.arterial, true);
+  $('setup-count').textContent = names.length
+    ? `${names.length} road${names.length === 1 ? '' : 's'} in this set`
+    : (why || 'No roads match. Try a different option.');
+  $('start-btn').disabled = !names.length;
+}
+
+function showBanner(text) { $('map-banner').textContent = text; $('map-banner').hidden = !text; }
+
+/* Pin */
+function placeSpotMarker() {
+  if (spotMarker) map.removeLayer(spotMarker);
+  spotMarker = L.marker(spot, { icon: L.divIcon({
+    html: '<div style="font-size:24px;line-height:1;filter:drop-shadow(0 1px 4px rgba(0,0,0,.6))">📍</div>',
+    iconSize: [26, 26], iconAnchor: [13, 24], className: '' }) }).addTo(map);
+}
+function setSpot(latlng) { spot = L.latLng(latlng); placeSpotMarker(); map.setView(spot, Math.max(map.getZoom(), 14)); renderSetup(); }
+function randomSpot() {
+  // a random point on a random road, so the pin always lands somewhere useful
+  const segs = roadsByName[roadNames[Math.floor(Math.random() * roadNames.length)]];
+  const seg = segs[Math.floor(Math.random() * segs.length)];
+  setSpot(seg[Math.floor(Math.random() * seg.length)]);
+}
+
+/* Draw a box (works with mouse and touch) */
+function startDrawing() {
+  const ov = $('draw-overlay'); ov.hidden = false;
+  let start = null;
+  const ll = e => { const r = ov.getBoundingClientRect(); return map.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); };
+  ov.onpointerdown = e => {
+    ov.setPointerCapture(e.pointerId);
+    start = ll(e);
+    if (areaRect) map.removeLayer(areaRect);
+    areaRect = L.rectangle([start, start], STYLE.box).addTo(map);
+  };
+  ov.onpointermove = e => { if (start) areaRect.setBounds(L.latLngBounds(start, ll(e))); };
+  ov.onpointerup = e => {
+    if (!start) return;
+    const b = L.latLngBounds(start, ll(e)); start = null;
+    if (Math.abs(b.getNorth() - b.getSouth()) < 0.001 && Math.abs(b.getEast() - b.getWest()) < 0.001) {
+      map.removeLayer(areaRect); areaRect = null; return;
+    }
+    area = b; stopDrawing(); renderSetup();
+  };
+  if (area) showBanner('◻ Drag to draw a new box · Esc to cancel');
+}
+function stopDrawing() {
+  const ov = $('draw-overlay'); ov.hidden = true;
+  ov.onpointerdown = ov.onpointermove = ov.onpointerup = null;
+  if (!area && areaRect) { map.removeLayer(areaRect); areaRect = null; }
+  if (area && areaRect) areaRect.setBounds(area);
+  showBanner('');
+}
+
+/* Setup controls */
+$('scope').onchange = e => {
+  settings.scope = e.target.value;
+  if (SCOPE_DEFAULT_PACE[settings.scope]) settings.pace = SCOPE_DEFAULT_PACE[settings.scope];
+  saveSettings(); renderSetup();
+  if (settings.scope === 'station') map.fitBounds(zoneBounds(zone()), { padding: [20, 20] });
+  if (settings.scope === 'island') map.setView(SITE.center, SITE.zoom);
+  if (settings.scope === 'sides') $('art-search').focus();
+};
+$('station').onchange = e => { settings.station = e.target.value; saveSettings(); renderSetup(); map.fitBounds(zoneBounds(zone()), { padding: [20, 20] }); };
+$('roads').onchange = e => { settings.roads = e.target.value; saveSettings(); updatePreview(); };
+$('pace').onchange = e => { settings.pace = e.target.value; saveSettings(); };
+$('deep').onchange = e => { settings.deep = e.target.checked; saveSettings(); updatePreview(); };
+$('art-search').oninput = renderArterialList;
+$('art-clear').onclick = () => { settings.arterials = []; saveSettings(); renderArterialList(); updatePreview(); };
+document.querySelectorAll('#how button').forEach(b => b.onclick = () => {
+  settings.how = b.dataset.v; saveSettings();
+  document.querySelectorAll('#how button').forEach(x => x.classList.toggle('on', x === b));
+});
+$('start-btn').onclick = startSession;
+$('back-btn').onclick = endSession;
+
+/* ════════════════════════════════════════════════════════════════════
+   QUIZ SESSION
+   One engine for every kind of quiz.
+   pace 'all'     → every road once; done when all are correct
+   pace 'endless' → keeps cycling forever
+   pace 'batch'   → 5 new roads → review everything so far → 5 more → …
+   ════════════════════════════════════════════════════════════════════ */
+function startSession() {
+  const { names, ordered } = computePool();
+  if (!names.length) return;
+  const pool = ordered ? names : shuffle([...names]);
+  S = {
+    pool, pace: settings.pace,
+    start: 0, end: settings.pace === 'batch' ? Math.min(BATCH, pool.length) : pool.length,
+    phase: settings.pace === 'batch' ? 'new' : settings.pace,
+    queue: [], mastered: new Set(), correct: 0, total: 0, streak: 0,
+  };
+  stopDrawing(); showBanner(''); $('map').classList.remove('picking');
+  for (const n of roadNames) styleRoad(n, STYLE.base);
+  if (settings.scope === 'sides') for (const a of settings.arterials) styleRoad(a, STYLE.arterial, true);
+
+  $('setup').hidden = true; $('quiz').hidden = false;
+  $('quiz-label').textContent = describeSetup();
+  $('list-summary').textContent = `Roads in this set (${pool.length})`;
+  if (settings.how === 'find') map.fitBounds(boundsOf(pool), { padding: [30, 30] });
+  next();
+}
+
+function endSession() {
+  clearPending(); clearFindMarks(); map.off('click', onFindClick);
+  if (current) styleRoad(current, STYLE.base);
+  S = null; current = null;
+  $('quiz').hidden = true; $('setup').hidden = false;
+  $('stats').innerHTML = '';
+  renderSetup();
+}
+
+function restartSession() { endSession(); startSession(); }
+
+function describeSetup() {
+  const scope = {
+    island: SITE.allLabel, station: zone()?.label, spot: 'Near your pin', area: 'Your area',
+    sides: settings.arterials.length === 1 ? `Off ${settings.arterials[0]}` : `Off ${settings.arterials.length} arterials`,
+    known: 'Known roads',
+  }[settings.scope];
+  const roads = settings.scope === 'sides' ? '' : { all: '', art: ' · arterials', artconn: ' · arterials + connecting' }[settings.roads];
+  const how = settings.how === 'find' ? 'Find' : 'Name';
+  return `${scope}${roads} · ${how}`;
+}
+
+function activeSet() {
+  if (S.phase === 'new') return S.pool.slice(S.start, S.end);
+  if (S.phase === 'review') return S.pool.slice(0, S.end);
+  return S.pool;
+}
+
+function next() {
+  clearPending(); clearFindMarks();
+  waiting = false; revealed = false;
+  if (current) styleRoad(current, STYLE.base);
+  if (settings.scope === 'sides') for (const a of settings.arterials) styleRoad(a, STYLE.arterial);
+  const act = activeSet();
+  const left = S.pace === 'endless' ? act : act.filter(n => !S.mastered.has(n));
+  if (!left.length) { current = null; return phaseDone(); }
+  S.queue = S.queue.filter(n => left.includes(n));
+  if (!S.queue.length) {
+    S.queue = shuffle([...left]);
+    if (S.queue.length > 1 && S.queue[S.queue.length - 1] === current) S.queue.unshift(S.queue.pop());
+  }
+  current = S.queue.pop();
+  $('transition').hidden = true;
+  if (settings.how === 'find') askFind(); else askName();
+  updateProgress();
+}
+
+function askName() {
+  $('ask-find').hidden = true; $('ask-name').hidden = false;
+  styleRoad(current, STYLE.active, true); zoomTo(current);
+  const a = $('answer'); a.value = ''; a.className = ''; a.focus();
+  $('name-fb').className = 'feedback'; $('name-fb').textContent = '';
+  updateKnownLink();
+}
+
+function askFind() {
+  $('ask-name').hidden = true; $('ask-find').hidden = false;
+  $('find-name').textContent = current;
+  $('find-fb').className = 'feedback'; $('find-fb').textContent = '';
+  $('find-skip-link').textContent = 'Skip'; $('find-keys').textContent = 'Esc = skip';
+  if (S.total > 0) map.fitBounds(boundsOf(S.pool), { padding: [30, 30] });
+  map.off('click', onFindClick); map.on('click', onFindClick);
+}
+
+/* Name the road */
+function normalise(s) {
+  return s.toLowerCase().trim()
+    .replace(/\brd\b\.?/g, 'road').replace(/\bave?\b\.?/g, 'avenue').replace(/\bdr\b\.?/g, 'drive')
+    .replace(/\bblvd\b\.?/g, 'boulevard').replace(/\bln\b\.?/g, 'lane').replace(/\bct\b\.?/g, 'court')
+    .replace(/\bpl\b\.?/g, 'place').replace(/\bhwy\b\.?/g, 'highway').replace(/\bst\b\.?/g, 'street')
+    .replace(/\bne\b/g, 'northeast').replace(/\bnw\b/g, 'northwest').replace(/\bse\b/g, 'southeast').replace(/\bsw\b/g, 'southwest')
+    .replace(/\s+/g, ' ');
+}
+function accepted(input, correct) {
+  const u = normalise(input), c = normalise(correct);
+  if (u === c) return true;
+  const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?:^|\\s)' + esc + '(?:\\s|$)').test(c);
+}
+
+function checkName() {
+  if (waiting) { next(); return; }
+  const a = $('answer'), fb = $('name-fb'), val = a.value.trim();
+  if (!val) return;
+  S.total++;
+  if (accepted(val, current)) {
+    if (revealed) {
+      a.className = 'skip'; fb.className = 'feedback skip'; fb.textContent = `${current}. It'll come back around.`;
+      requeue();
+    } else {
+      S.correct++; S.streak++; S.mastered.add(current);
+      a.className = 'ok'; fb.className = 'feedback ok'; fb.textContent = '✓ ' + current;
+      styleRoad(current, STYLE.correct, true);
+    }
+    waiting = true; pending = setTimeout(next, 1400);
+  } else {
+    S.streak = 0; a.className = 'bad'; fb.className = 'feedback bad';
+    fb.textContent = 'Not quite. Try again, or press Shift to see it.';
+  }
+  updateProgress();
+}
+
+function reveal() {
+  if (waiting || revealed || !current || settings.how !== 'name') return;
+  revealed = true; S.streak = 0;
+  const a = $('answer'); a.value = ''; a.className = ''; a.focus();
+  $('name-fb').className = 'feedback skip';
+  $('name-fb').textContent = `${current}. Type it to continue.`;
+  styleRoad(current, STYLE.missed, true);
+  updateProgress();
+}
+
+function requeue() {
+  // Put a missed road back a few questions from now
+  const pos = Math.max(0, S.queue.length - (2 + Math.floor(Math.random() * 3)));
+  S.queue.splice(pos, 0, current);
+}
+
+/* Find the road */
+function onFindClick(e) {
+  if (!S || settings.how !== 'find' || waiting || !current) return;
+  map.off('click', onFindClick);
+  const { d, pt } = metresTo(current, e.latlng);
+  const ok = d <= FIND_THRESHOLD;
+  const dist = d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
+  findMarks.push(L.circleMarker(e.latlng, { radius: 9, color: ok ? '#4caf50' : '#e05252', fillOpacity: .75, weight: 2 }).addTo(map));
+  if (!ok && pt) findMarks.push(L.polyline([e.latlng, pt], { color: '#e05252', weight: 2, dashArray: '6 5', opacity: .7 }).addTo(map));
+  S.total++;
+  const fb = $('find-fb');
+  if (ok) {
+    S.correct++; S.streak++; S.mastered.add(current);
+    styleRoad(current, STYLE.correct, true);
+    fb.className = 'feedback ok'; fb.textContent = `✓ Nice, ${dist} away.`;
+    zoomTo(current);
+    pending = setTimeout(next, 2000);
+  } else {
+    S.streak = 0; styleRoad(current, STYLE.missed, true);
+    fb.className = 'feedback bad'; fb.textContent = `✗ ${d <= 800 ? 'Close! ' : ''}${dist} away. It's highlighted in orange.`;
+    map.fitBounds(roadLayers[current].getBounds().extend(e.latlng), { padding: [60, 60] });
+    requeue();
+  }
+  waiting = true;
+  $('find-skip-link').textContent = 'Next →'; $('find-keys').textContent = 'Enter = next';
+  updateProgress();
+}
+
+function skipFind() {
+  if (waiting) { next(); return; }
+  map.off('click', onFindClick);
+  S.total++; S.streak = 0;
+  styleRoad(current, STYLE.missed, true); zoomTo(current);
+  $('find-fb').className = 'feedback skip'; $('find-fb').textContent = 'Skipped. It\'s highlighted in orange.';
+  requeue(); waiting = true;
+  $('find-skip-link').textContent = 'Next →'; $('find-keys').textContent = 'Enter = next';
+  updateProgress();
+}
+
+/* Between batches / finished */
+function phaseDone() {
+  $('ask-name').hidden = $('ask-find').hidden = true;
+  const n = S.pool.length, seen = S.end, more = seen < n, nextN = Math.min(BATCH, n - seen);
+  let big = '🎉', msg, sub = '', go, goLabel, redoLabel = 'Redo these';
+
+  const newBatch = () => { S.start = S.end; S.end = Math.min(S.end + BATCH, n); S.phase = 'new'; S.queue = []; };
+  const review = () => { S.phase = 'review'; S.mastered.clear(); S.queue = []; };
+  const pct = S.total ? Math.round(S.correct / S.total * 100) : 100;
+  const finished = () => {
+    big = '🏆'; msg = `All ${n} roads down!`; sub = `${S.correct} of ${S.total} right on the first try (${pct}%)`;
+    go = restartSession; goLabel = 'Go again'; redoLabel = null;
+  };
+
+  if (S.phase === 'all') finished();
+  else if (S.phase === 'new') {
+    const k = S.end - S.start;
+    if (S.start === 0 && more) { msg = `First ${k} down!`; sub = `Next: ${nextN} new roads`; go = newBatch; goLabel = `Next ${nextN} →`; }
+    else if (S.start === 0) finished();
+    else { msg = `Those ${k} are down!`; sub = `Next: review all ${seen} so far`; go = review; goLabel = `Review ${seen} →`; }
+  } else { // review
+    if (more) { big = '🔁'; msg = `Review done. You know all ${seen}.`; sub = `Next: ${nextN} new roads`; go = newBatch; goLabel = `Next ${nextN} →`; }
+    else finished();
+  }
+
+  const t = $('transition'); t.hidden = false;
+  t.innerHTML = `<div class="big">${big}</div><div class="msg"></div><div class="sub"></div>
+    <button class="btn" id="go-btn"></button>
+    <div class="tools">${redoLabel ? `<button class="link quiet" id="redo-link">${redoLabel}</button>` : ''}
+      <button class="link quiet" id="setup-link">Change setup</button></div>`;
+  t.querySelector('.msg').textContent = msg; t.querySelector('.sub').textContent = sub;
+  $('go-btn').textContent = goLabel;
+  $('go-btn').onclick = () => { if (go === restartSession) return restartSession(); go(); next(); };
+  $('redo-link')?.addEventListener('click', () => { activeSet().forEach(r => S.mastered.delete(r)); S.queue = []; next(); });
+  $('setup-link').onclick = endSession;
+  $('go-btn').focus();
+  if (settings.how === 'find') map.fitBounds(boundsOf(activeSet()), { padding: [30, 30] });
+  updateProgress();
+}
+
+function updateProgress() {
+  if (!S) return;
+  const act = activeSet();
+  const done = S.pace === 'endless' ? 0 : act.filter(n => S.mastered.has(n)).length;
+  $('phase').textContent = S.pace === 'batch'
+    ? (S.phase === 'review' ? `🔁 Reviewing all ${S.end} of ${S.pool.length}` : `Learning roads ${S.start + 1}–${S.end} of ${S.pool.length}`)
+    : S.pace === 'endless' ? `🔁 Endless loop · ${S.pool.length} roads` : '';
+  $('bar').style.width = S.pace === 'endless' ? '0' : (act.length ? done / act.length * 100 : 0) + '%';
+  $('progress-text').textContent = S.pace === 'endless' ? '' : `${done} of ${act.length} correct`;
+  const acc = S.total ? Math.round(S.correct / S.total * 100) : 0;
+  $('stats').innerHTML = S.total ? `<b>${S.correct}</b>/${S.total} (${acc}%) · streak <b>${S.streak}</b>` : '';
+
+  const list = $('road-list'); list.innerHTML = '';
+  const shown = S.pace === 'batch' ? S.pool.slice(0, S.end) : S.pool;
+  for (const n of [...shown].sort()) {
+    const d = document.createElement('div');
+    const ok = S.mastered.has(n);
+    d.className = ok ? 'done' : ''; d.textContent = (ok ? '✓ ' : '') + n;
+    d.onclick = () => highlightSearch(n);
+    list.appendChild(d);
+  }
+}
+
+/* Known roads */
+function toggleKnown() {
+  if (!current || settings.how !== 'name') return;
+  if (knownRoads.has(current)) { knownRoads.delete(current); toast('Removed from known roads'); }
+  else { knownRoads.add(current); toast(`★ Saved to known roads: ${current}`); }
+  try { localStorage.setItem(SITE.knownKey, JSON.stringify([...knownRoads])); } catch (_) {}
+  updateKnownLink(); $('answer').focus();
+}
+function updateKnownLink() {
+  $('known-link').textContent = current && knownRoads.has(current) ? '★ Known (undo)' : '☆ Mark as known';
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   SEARCH (map overlay)
+   ════════════════════════════════════════════════════════════════════ */
+function clearSearchHL() {
+  if (!searched) return;
+  const back = searched === current && S ? STYLE.active
+    : S ? STYLE.base
+    : (computePool().names.includes(searched) ? STYLE.inSet : STYLE.faint);
+  styleRoad(searched, back); searched = null;
+}
+function highlightSearch(name) {
+  clearSearchHL(); searched = name;
+  styleRoad(name, STYLE.search, true); zoomTo(name);
+  $('search-input').value = name; $('search-results').hidden = true; $('search-clear').hidden = false;
+}
+function renderSearch() {
+  const q = $('search-input').value.trim().toLowerCase(), box = $('search-results');
+  $('search-clear').hidden = !q;
+  if (!q) { box.hidden = true; return; }
+  const hits = roadNames.filter(n => n.toLowerCase().includes(q)).slice(0, 10);
+  box.innerHTML = ''; box.hidden = false;
+  if (!hits.length) { box.innerHTML = '<div style="color:var(--dim);cursor:default">No roads match.</div>'; return; }
+  hits.forEach((n, i) => {
+    const d = document.createElement('div'); d.textContent = n; if (i === 0) d.className = 'hl';
+    d.onclick = () => highlightSearch(n); box.appendChild(d);
+  });
+}
+$('search-input').oninput = renderSearch;
+$('search-input').onkeydown = e => {
+  if (e.key === 'Enter') { const f = $('search-results').querySelector('div.hl'); if (f) highlightSearch(f.textContent); }
+  if (e.key === 'Escape') { $('search-clear').click(); e.target.blur(); }
+};
+$('search-clear').onclick = () => { clearSearchHL(); $('search-input').value = ''; renderSearch(); };
+
+function onRoadClick(name, e) {
+  // Clicking a road outside a quiz tells you its name
+  if (S || settings.scope === 'spot' || !$('draw-overlay').hidden) return;
+  L.DomEvent.stopPropagation(e);
+  L.popup({ closeButton: false }).setLatLng(e.latlng).setContent(name).openOn(map);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   KEYBOARD + MISC
+   ════════════════════════════════════════════════════════════════════ */
+$('answer').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); checkName(); }
+  else if (e.key === 'Shift' || e.key === 'Escape') reveal();
+  else if (e.key === 'Meta' && !e.shiftKey && !e.altKey && !e.ctrlKey) toggleKnown();
+});
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.id !== 'answer') return;
+  if (e.target.tagName === 'SELECT') return;
+  if (!$('transition').hidden && e.key === 'Enter') { e.preventDefault(); $('go-btn').click(); return; }
+  if (S && settings.how === 'find' && !$('ask-find').hidden) {
+    if (e.key === 'Escape' && !waiting) skipFind();
+    else if (e.key === 'Enter' && waiting) next();
+  }
+  if (!S && e.key === 'Escape' && !$('draw-overlay').hidden) stopDrawing();
+});
+$('reveal-link').onclick = reveal;
+$('known-link').onclick = toggleKnown;
+$('find-skip-link').onclick = skipFind;
+map.on('click', e => { if (!S && settings.scope === 'spot' && !$('setup').hidden) setSpot(e.latlng); });
+
+function clearPending() { if (pending) { clearTimeout(pending); pending = null; } }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+let toastTimer = null;
+function toast(msg, warn) {
+  const t = $('toast'); t.textContent = msg; t.className = warn ? 'warn' : ''; t.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.opacity = 0, 2200);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   START
+   ════════════════════════════════════════════════════════════════════ */
+async function init() {
+  $('scope').querySelector('option[value="island"]').textContent = SITE.allLabel;
+  if (STATION_ZONES.length) {
+    for (const z of STATION_ZONES) {
+      const o = document.createElement('option'); o.value = z.id; o.textContent = `${z.label} (${z.desc})`;
+      $('station').appendChild(o);
+    }
+  } else {
+    $('scope').querySelector('option[value="station"]').remove();
+    if (settings.scope === 'station') settings.scope = 'island';
+  }
+  try {
+    parseRoads(await loadRoadData());
+    buildClasses();
+    renderRoads();
+    settings.arterials = settings.arterials.filter(a => arterialSet.has(a));
+    $('loading').style.display = 'none';
+    renderSetup();
+  } catch (err) {
+    $('loading').innerHTML = `<div style="color:var(--red);font-size:1rem;margin-bottom:8px">Couldn't load road data</div>
+      <div style="color:var(--dim);font-size:.82rem;max-width:300px;text-align:center;margin-bottom:16px"></div>
+      <button onclick="location.reload()" class="btn" style="width:auto;padding:9px 22px">Retry</button>`;
+    $('loading').children[1].textContent = err.message;
+  }
+}
+init();
+</script>
+</body>
+</html>
