@@ -24,6 +24,12 @@
       letter-spacing: 0.5px;
       text-align: center;
     }
+    #notice {
+      width: 100%; max-width: 1100px; background: #ffcf5c; color: #221a00;
+      border-radius: 10px; padding: 20px 26px; line-height: 1.5; font-size: 0.95rem;
+    }
+    #notice h2 { font-size: 1.2rem; margin-bottom: 8px; }
+    #notice ul { margin: 8px 0 0 20px; }
     section { width: 100%; max-width: 1100px; }
     .section-head {
       display: flex;
@@ -86,17 +92,28 @@
 <body>
   <h1>BI Roads</h1>
 
+  <div id="notice" role="note">
+    <h2>⚠️ Unofficial study tool. Verify everything yourself.</h2>
+    <p>This is a personal project for studying local roads. It is <b>not an official publication</b>, and no agency, city or county has reviewed, approved or endorsed it.</p>
+    <ul>
+      <li>Roads, addresses, routes, stations and boundaries may be <b>wrong, incomplete or out of date</b>.</li>
+      <li>Check everything independently against official sources before relying on it.</li>
+      <li><b>Never use it for emergency response, dispatch or navigation.</b> In an emergency, call 911.</li>
+      <li>Provided as is, with no guarantees. Use at your own risk.</li>
+    </ul>
+  </div>
+
   <section id="kitsap">
     <div class="section-head">
       <span class="tag kc">KC</span>
       <h2>Kitsap County</h2>
-      <span class="sub">For every department</span>
+      <span class="sub">County-wide</span>
     </div>
     <div class="cards">
       <a class="card" href="kitsap-stations.html">
         <div class="icon">🚒</div>
         <div class="label">Station Map</div>
-        <div class="desc">Every fire station in the county, by number and department</div>
+        <div class="desc">Every station in the county, by number and area</div>
       </a>
     </div>
   </section>
@@ -105,7 +122,6 @@
     <div class="section-head">
       <span class="tag">BI</span>
       <h2>Bainbridge Island</h2>
-      <span class="sub">Bainbridge Island Fire Department</span>
     </div>
     <div class="cards">
       <a class="card" href="road-quiz-6.html">
@@ -135,7 +151,6 @@
     <div class="section-head">
       <span class="tag ck">CK</span>
       <h2>Central Kitsap</h2>
-      <span class="sub">Central Kitsap Fire &amp; Rescue</span>
     </div>
     <div class="cards">
       <a class="card" href="road-quiz-ckfr.html">

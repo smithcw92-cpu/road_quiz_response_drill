@@ -121,6 +121,8 @@
       #sidebar { width: 100%; border-left: none; border-top: 2px solid #2a3050; max-height: 44vh; }
       #main { flex-direction: column; }
     }
+  /* Disclaimer strip */
+  #notice { background: #ffcf5c; color: #221a00; padding: 7px 16px; font-size: .84rem; line-height: 1.35; text-align: center; flex-shrink: 0; }
   </style>
 </head>
 <body>
@@ -136,6 +138,7 @@
   <div id="header-info">Loading…</div>
 </div>
 
+<div id="notice"><b>Unofficial study tool.</b> It may contain errors. Verify everything independently. Never use it for emergency response or navigation.</div>
 <div id="main">
   <div id="map"></div>
   <div id="sidebar">
@@ -210,9 +213,9 @@ let activeBand   = null;  // null = show all, or a rangeStart number
 
 // ── Map ────────────────────────────────────────────────────
 const map = L.map('map', { center: [47.645, -122.522], zoom: 12 });
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  attribution: '© OpenStreetMap contributors © CARTO',
-  subdomains: 'abcd', maxZoom: 19,
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  maxNativeZoom: 16, maxZoom: 19,
 }).addTo(map);
 
 // ── Overpass fetch (mirror fallback on 429) ────────────────

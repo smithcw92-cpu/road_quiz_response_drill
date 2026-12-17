@@ -16,7 +16,6 @@
       flex-direction: column;
       overflow: hidden;
     }
-    #disclaimer { background: #0e1018; border-bottom: 1px solid #1e2438; padding: 4px 18px; text-align: center; font-size: 0.68rem; color: #3a4060; flex-shrink: 0; }
     #header {
       background: #1a1f2e;
       border-bottom: 2px solid #2a3050;
@@ -239,6 +238,8 @@
       border: 2px solid #fff; border-radius: 50%;
       box-shadow: 0 2px 8px rgba(0,0,0,.5);
     }
+  /* Disclaimer strip */
+  #notice { background: #ffcf5c; color: #221a00; padding: 7px 16px; font-size: .84rem; line-height: 1.35; text-align: center; flex-shrink: 0; }
   </style>
 </head>
 <body>
@@ -248,7 +249,7 @@
   <div id="header-stats">—</div>
   <button id="map-toggle-btn">Hide Map</button>
 </div>
-<div id="disclaimer">For study purposes only. Data may contain errors — always verify with official sources before relying on any information.</div>
+<div id="notice"><b>Unofficial study tool.</b> It may contain errors. Verify everything independently. Never use it for emergency response or navigation.</div>
 <div id="main">
   <div id="map">
     <div id="route-complete-banner">
@@ -467,9 +468,10 @@ let progLines = [];
 
 function initMap() {
   map = L.map('map', { center: [47.645, -122.522], zoom: 12 });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '© OpenStreetMap, © CartoDB', subdomains: 'abcd', maxZoom: 19,
-  }).addTo(map);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  maxNativeZoom: 16, maxZoom: 19,
+}).addTo(map);
 }
 
 function mkIcon(cls) {
