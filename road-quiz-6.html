@@ -330,7 +330,9 @@ const NAMED_ARTERIALS = new Set([
   'Hansen Road Northeast', 'Parfitt Way Southwest', 'Lovell Avenue Northwest', 'Weaver Road Northwest',
 ]);
 
-// Approximate rectangles for each station's primary service area.
+// Station districts, either way:
+//   bounds: { south, north, west, east }  → every road inside that rectangle
+//   at: [lat, lon]                        → every road whose closest station (by driving) is this one
 // Leave this list empty to hide the "A station's district" option.
 const STATION_ZONES = [
   { id: 'station23', label: 'Station 23 — North Island', desc: 'North of / including Koura, Valley & Tolo Rd',
@@ -383,6 +385,8 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
 
 let roadsByName = {}, roadLayers = {}, roadNames = [], roadTypes = {};
 let nodeToRoads = {}, roadNodes = {};
+let nodeCoords = {}, graph = new Map();  // road network, for "closest station by driving"
+let stationOf = {};                      // road name → station id (for stations given with `at`)
 let arterialSet = new Set(), arterialConnSet = new Set();
 let stationArtSet = new Set(), stationArtConnSet = new Set();
 const knownRoads = new Set(JSON.parse(localStorage.getItem(SITE.knownKey) || '[]'));
@@ -450,11 +454,21 @@ out body;>;out skel qt;`;
   }
 }
 
-function parseRoads({ w, n }) {
+function parseRoads({ w, n, x = [] }) {
+  nodeCoords = n;
+  const link = (a, b) => {
+    const pa = n[a], pb = n[b]; if (!pa || !pb) return;
+    const d = L.latLng(pa).distanceTo(pb);
+    if (!graph.has(a)) graph.set(a, []); if (!graph.has(b)) graph.set(b, []);
+    graph.get(a).push([b, d]); graph.get(b).push([a, d]);
+  };
+  // x = hidden connector streets, used only for driving distance (never drawn or asked)
+  for (const ids of x) for (let i = 1; i < ids.length; i++) link(String(ids[i - 1]), String(ids[i]));
   for (const [rawName, highway, nodeIds] of w) {
     const name = ROAD_NAME_ALIASES[rawName] ?? rawName;
     const coords = nodeIds.map(id => n[id]).filter(Boolean);
     if (coords.length < 2) continue;
+    for (let i = 1; i < nodeIds.length; i++) link(String(nodeIds[i - 1]), String(nodeIds[i]));
     (roadsByName[name] ||= []).push(coords);
     (roadTypes[name] ||= new Set()).add(highway);
     roadNodes[name] ||= new Set();
@@ -465,6 +479,57 @@ function parseRoads({ w, n }) {
   }
   roadNames = Object.keys(roadsByName).sort();
 }
+
+// Give every road to the station you can drive to fastest (shortest road distance).
+// Multi-source Dijkstra over the road network, starting from the node nearest each station.
+function assignStations() {
+  const stations = STATION_ZONES.filter(z => z.at);
+  if (!stations.length) return;
+  const best = new Map();          // nodeId → [distance, stationId]
+  const heap = [];                 // binary min-heap of [distance, nodeId, stationId]
+  const push = item => {
+    heap.push(item); let i = heap.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last; let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+      }
+    }
+    return top;
+  };
+  const nearestNode = ll => {
+    let bestId = null, bd = Infinity;
+    for (const id of graph.keys()) { const d = L.latLng(nodeCoords[id]).distanceTo(ll); if (d < bd) { bd = d; bestId = id; } }
+    return [bestId, bd];
+  };
+  for (const z of stations) { const [id, d] = nearestNode(z.at); if (id) push([d, id, z.id]); }
+  while (heap.length) {
+    const [d, id, sid] = pop();
+    if (best.has(id)) continue;
+    best.set(id, [d, sid]);
+    for (const [nb, len] of graph.get(id) || []) if (!best.has(nb)) push([d + len, nb, sid]);
+  }
+  // A road belongs to whichever station reaches most of its points first
+  for (const name of roadNames) {
+    const votes = {};
+    for (const id of roadNodes[name]) { const b = best.get(String(id)); if (b) votes[b[1]] = (votes[b[1]] || 0) + 1; }
+    let sid = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+    if (!sid) { // not connected to the network: fall back to the straight-line closest station
+      const p = L.latLng(roadsByName[name][0][0]);
+      sid = stations.reduce((a, z) => (p.distanceTo(z.at) < p.distanceTo(a.at) ? z : a)).id;
+    }
+    stationOf[name] = sid;
+  }
+}
+function stationRoads(z) { return z.at ? roadNames.filter(n => stationOf[n] === z.id) : roadsIn(zoneBounds(z)); }
+function stationView(z) { return z.at ? boundsOf(stationRoads(z)) : zoneBounds(z); }
 
 function neighbours(name) {
   const out = new Set();
@@ -565,7 +630,7 @@ function computePool() {
   let names, ordered = false;
   switch (settings.scope) {
     case 'island':  names = [...roadNames]; break;
-    case 'station': names = roadsIn(zoneBounds(zone())); break;
+    case 'station': names = stationRoads(zone()); break;
     case 'spot':    if (!spot) return { names: [], why: 'Click the map to drop a pin first.' };
                     names = [...roadNames]; ordered = true; break;
     case 'area':    if (!area) return { names: [], why: 'Draw a box on the map first.' };
@@ -612,7 +677,7 @@ function renderSetup() {
   $('roads-field').hidden = settings.scope === 'sides';
   $('known-opt').textContent = `My known roads (${knownRoads.size})`;
 
-  if (settings.scope === 'station') $('station').value = settings.station;
+  if (settings.scope === 'station') $('station').value = zone().id;
   if (settings.scope === 'spot') {
     $('extra-spot').innerHTML = spot
       ? `<span class="ok">📍 Pin dropped.</span> Click the map to move it, or <button class="link" id="rand-spot">pick a random spot</button>.`
@@ -667,7 +732,13 @@ function updateMapForSetup() {
   if (areaRect && settings.scope !== 'area') { map.removeLayer(areaRect); areaRect = null; }
   if (settings.scope === 'spot' && spot && !spotMarker) placeSpotMarker();
   if (settings.scope === 'area' && area && !areaRect) areaRect = L.rectangle(area, STYLE.box).addTo(map);
-  if (settings.scope === 'station') stationRect = L.rectangle(zoneBounds(zone()), STYLE.box).addTo(map);
+  if (settings.scope === 'station') {
+    const z = zone();
+    stationRect = z.at
+      ? L.marker(z.at, { icon: L.divIcon({ html: '<div style="font-size:22px;line-height:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))">🚒</div>',
+          iconSize: [26, 26], iconAnchor: [13, 13], className: '' }) }).bindTooltip(z.label).addTo(map)
+      : L.rectangle(zoneBounds(z), STYLE.box).addTo(map);
+  }
 
   $('map').classList.toggle('picking', settings.scope === 'spot');
   const drawingNeeded = settings.scope === 'area' && !area;
@@ -738,11 +809,11 @@ $('scope').onchange = e => {
   settings.scope = e.target.value;
   if (SCOPE_DEFAULT_PACE[settings.scope]) settings.pace = SCOPE_DEFAULT_PACE[settings.scope];
   saveSettings(); renderSetup();
-  if (settings.scope === 'station') map.fitBounds(zoneBounds(zone()), { padding: [20, 20] });
+  if (settings.scope === 'station') map.fitBounds(stationView(zone()), { padding: [20, 20] });
   if (settings.scope === 'island') map.setView(SITE.center, SITE.zoom);
   if (settings.scope === 'sides') $('art-search').focus();
 };
-$('station').onchange = e => { settings.station = e.target.value; saveSettings(); renderSetup(); map.fitBounds(zoneBounds(zone()), { padding: [20, 20] }); };
+$('station').onchange = e => { settings.station = e.target.value; saveSettings(); renderSetup(); map.fitBounds(stationView(zone()), { padding: [20, 20] }); };
 $('roads').onchange = e => { settings.roads = e.target.value; saveSettings(); updatePreview(); };
 $('pace').onchange = e => { settings.pace = e.target.value; saveSettings(); };
 $('deep').onchange = e => { settings.deep = e.target.checked; saveSettings(); updatePreview(); };
@@ -1094,7 +1165,7 @@ async function init() {
   $('scope').querySelector('option[value="island"]').textContent = SITE.allLabel;
   if (STATION_ZONES.length) {
     for (const z of STATION_ZONES) {
-      const o = document.createElement('option'); o.value = z.id; o.textContent = `${z.label} (${z.desc})`;
+      const o = document.createElement('option'); o.value = z.id; o.textContent = z.desc ? `${z.label} (${z.desc})` : z.label;
       $('station').appendChild(o);
     }
   } else {
@@ -1104,6 +1175,7 @@ async function init() {
   try {
     parseRoads(await loadRoadData());
     buildClasses();
+    assignStations();
     renderRoads();
     settings.arterials = settings.arterials.filter(a => arterialSet.has(a));
     $('loading').style.display = 'none';

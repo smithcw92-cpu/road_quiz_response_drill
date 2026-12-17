@@ -75,6 +75,9 @@
     a.card .icon { font-size: 2.2rem; }
     a.card .label { font-size: 1rem; font-weight: 700; color: #e05252; }
     a.card .desc  { font-size: 0.8rem; color: #7a8299; line-height: 1.4; }
+    .section-head .tag.kc { background: #4caf7a; }
+    #kitsap a.card:hover { border-color: #4caf7a; }
+    #kitsap a.card .label { color: #4caf7a; }
     #ck a.card:hover { border-color: #4a90e2; }
     #ck a.card .label { color: #4a90e2; }
     @media (max-width: 560px) { .section-head .sub { display: none; } }
@@ -82,6 +85,21 @@
 </head>
 <body>
   <h1>BI Roads</h1>
+
+  <section id="kitsap">
+    <div class="section-head">
+      <span class="tag kc">KC</span>
+      <h2>Kitsap County</h2>
+      <span class="sub">For every department</span>
+    </div>
+    <div class="cards">
+      <a class="card" href="kitsap-stations.html">
+        <div class="icon">🚒</div>
+        <div class="label">Station Map</div>
+        <div class="desc">Every fire station in the county, by number and department</div>
+      </a>
+    </div>
+  </section>
 
   <section id="bi">
     <div class="section-head">
