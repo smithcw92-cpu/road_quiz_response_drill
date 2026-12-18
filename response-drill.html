@@ -337,6 +337,8 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="roads-bi.js"></script>
+<script src="addresses-bi.js"></script>
 <script>
 // ── Constants ────────────────────────────────────────────────
 const STATIONS = [
@@ -511,44 +513,21 @@ function drawLine(geometry, color, dashArray) {
 }
 
 // ── Data ─────────────────────────────────────────────────────
-const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-];
-
-async function loadRoadData() {
-  const query = `[out:json][timeout:60];
-area["name"="Bainbridge Island"]["admin_level"="8"]->.bi;
-(
-  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|road)$"]["name"](area.bi);
-);
-out body geom;`;
-
-  const msgEl = document.getElementById('load-msg');
-
-  for (let attempt = 0; attempt < OVERPASS_ENDPOINTS.length; attempt++) {
-    const endpoint = OVERPASS_ENDPOINTS[attempt];
-    if (attempt > 0) {
-      msgEl.textContent = `Trying mirror server ${attempt + 1} of ${OVERPASS_ENDPOINTS.length}…`;
-      await new Promise(res => setTimeout(res, 1500));
-    }
-    try {
-      const r = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: query,
-        signal: AbortSignal.timeout(70_000),
-      });
-      if (r.status === 429 || r.status === 504) continue;
-      if (!r.ok) throw new Error(`Overpass HTTP ${r.status}`);
-      return r.json();
-    } catch (e) {
-      if (attempt === OVERPASS_ENDPOINTS.length - 1) throw e;
-    }
-  }
-  throw new Error('All Overpass servers are busy — please wait a minute and retry.');
+// Roads and addresses come from roads-bi.js and addresses-bi.js, saved next to this page.
+// Only the driving directions (getRoute) still come from an online service.
+function loadRoadData() {
+  if (!window.ROAD_DATA) throw new Error('The file roads-bi.js is missing from the site.');
+  const { w, n } = window.ROAD_DATA;
+  return { elements: w.map(([name, highway, nodes]) => ({
+    type: 'way', tags: { name, highway }, nodes,
+    geometry: nodes.map(id => n[id] && { lat: n[id][0], lon: n[id][1] }),
+  })) };
 }
+
+const ADDRESSES = (window.ADDRESS_DATA?.a || []).map(([num, st, lat, lon]) => ({
+  num, lat, lon, street: window.ADDRESS_DATA.streets[st],
+}));
+const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111200, (a.lon - b.lon) * 74900);
 
 function buildIntersections(data) {
   // nodeId -> { lat, lon, roads: Set<string> }
@@ -613,12 +592,15 @@ function buildRoadWays(data) {
   return ways;
 }
 
-async function reverseGeocode(lat, lon) {
-  const r = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&addressdetails=1`,
-    { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(10_000) }
-  );
-  return r.json();
+// Closest saved house number on this road, within 150 m of the spot
+function houseNumberNear(roadName, spot) {
+  let best = null, bd = 150;
+  for (const a of ADDRESSES) {
+    if ((ROAD_NAME_ALIASES[a.street] ?? a.street) !== roadName) continue;
+    const d = metres(a, spot);
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best?.num || '';
 }
 
 function getCrossStreets(roadName, lat, lon, count = 2) {
@@ -642,12 +624,40 @@ function getCrossStreets(roadName, lat, lon, count = 2) {
     .map(ix => ix.label);
 }
 
+// Looks in the saved addresses and intersections first, then asks the online lookup.
+const fullDir = t => norm(t).replace(/\bne\b/g, 'northeast').replace(/\bnw\b/g, 'northwest')
+  .replace(/\bse\b/g, 'southeast').replace(/\bsw\b/g, 'southwest').replace(/[.,]/g, '').trim();
+
+function findSavedPlace(q) {
+  const text = q.split(',')[0];
+  const cross = text.split(/\s+(?:&|and|at)\s+/i);
+  if (cross.length === 2) {
+    const [a, b] = cross.map(fullDir);
+    const ix = ixList.find(x => {
+      const [p, r] = x.label.split(' & ').map(fullDir);
+      return (p.includes(a) && r.includes(b)) || (p.includes(b) && r.includes(a));
+    });
+    if (ix) return ix;
+  }
+  const m = text.trim().match(/^(\d+)\S*\s+(.+)$/);
+  if (!m) return null;
+  const want = +m[1], words = fullDir(m[2]).split(' ');
+  const onStreet = ADDRESSES.filter(a => { const have = fullDir(a.street).split(' '); return words.every(w => have.includes(w)); });
+  if (!onStreet.length) return null;
+  // Exact number, or the closest saved number on that street (the label shows which one is used)
+  const a = onStreet.reduce((x, y) => Math.abs(parseInt(y.num, 10) - want) < Math.abs(parseInt(x.num, 10) - want) ? y : x);
+  return Math.abs(parseInt(a.num, 10) - want) <= 200 ? { lat: a.lat, lon: a.lon, label: `${a.num} ${a.street}` } : null;
+}
+
 async function geocodeAddr(q) {
+  const saved = findSavedPlace(q);
+  if (saved) return [{ lat: saved.lat, lon: saved.lon, display_name: saved.label }];
   const enc = encodeURIComponent(q + ', Bainbridge Island, WA');
   const r = await fetch(
     `https://nominatim.openstreetmap.org/search?q=${enc}&format=json&limit=5&countrycodes=us`,
     { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(10_000) }
   );
+  if (!r.ok) return [];
   return r.json();
 }
 
@@ -666,8 +676,7 @@ async function startDispatchCall() {
       const node = way.nodes[Math.floor(Math.random() * way.nodes.length)];
       if (Math.hypot(node.lat - station.lat, node.lon - station.lon) < minDeg) continue;
 
-      const result   = await reverseGeocode(node.lat, node.lon);
-      const houseNum = result?.address?.house_number || '';
+      const houseNum = houseNumberNear(way.name, node);
       const addrLine = houseNum ? `${houseNum} ${way.name}` : way.name;
 
       const crosses  = getCrossStreets(way.name, node.lat, node.lon);
