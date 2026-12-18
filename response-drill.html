@@ -75,9 +75,9 @@
     .panel-title { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #5a6380; margin-bottom: 9px; }
 
     /* Station buttons */
-    #station-btns { display: flex; gap: 6px; }
+    #station-btns { display: flex; flex-wrap: wrap; gap: 6px; } /* stations wrap */
     .stn-btn {
-      flex: 1; padding: 8px 4px; border-radius: 6px;
+      flex: 1 1 76px; padding: 8px 4px; border-radius: 6px;
       border: 1px solid #2a3050; background: #12151c;
       color: #7a8299; font-size: 0.78rem; cursor: pointer;
       text-align: center; transition: all 0.15s;
@@ -249,7 +249,7 @@
   <div id="header-stats">—</div>
   <button id="map-toggle-btn">Hide Map</button>
 </div>
-<div id="notice"><b>Unofficial study tool.</b> It may contain errors. Verify everything independently. Never use it for emergency response or navigation.</div>
+<div id="notice"><b>Unofficial study tool.</b> It may contain errors. Verify everything independently.</div>
 <div id="main">
   <div id="map">
     <div id="route-complete-banner">
@@ -429,6 +429,13 @@ const BRUSH25_ADDRESSES = [
   // { label: 'Hidden Cove HC-5',            lat: 47.XXXX, lon: -122.XXXX },
 ];
 
+// Area settings. ownAreaOnly: Random and Dispatch calls stay in the station's own area
+// (the part of the map closer to it than to any other station).
+const AREA = { name: 'Bainbridge Island', geocodeSuffix: ', Bainbridge Island, WA', ownAreaOnly: false };
+const closestStation = p => STATIONS.reduce((a, s) =>
+  Math.hypot(s.lat - p.lat, (s.lon - p.lon) * 0.67) < Math.hypot(a.lat - p.lat, (a.lon - p.lon) * 0.67) ? s : a);
+const inOwnArea = p => !AREA.ownAreaOnly || closestStation(p) === station;
+
 // ── State ────────────────────────────────────────────────────
 let station    = STATIONS[0];
 let ixList     = [];       // all computed intersections on the island
@@ -592,11 +599,13 @@ function buildRoadWays(data) {
   return ways;
 }
 
+const wordKey = s => fullDir(s).split(' ').sort().join(' ');
+
 // Closest saved house number on this road, within 150 m of the spot
 function houseNumberNear(roadName, spot) {
   let best = null, bd = 150;
   for (const a of ADDRESSES) {
-    if ((ROAD_NAME_ALIASES[a.street] ?? a.street) !== roadName) continue;
+    if (wordKey(ROAD_NAME_ALIASES[a.street] ?? a.street) !== wordKey(roadName)) continue;
     const d = metres(a, spot);
     if (d < bd) { bd = d; best = a; }
   }
@@ -626,7 +635,11 @@ function getCrossStreets(roadName, lat, lon, count = 2) {
 
 // Looks in the saved addresses and intersections first, then asks the online lookup.
 const fullDir = t => norm(t).replace(/\bne\b/g, 'northeast').replace(/\bnw\b/g, 'northwest')
-  .replace(/\bse\b/g, 'southeast').replace(/\bsw\b/g, 'southwest').replace(/[.,]/g, '').trim();
+  .replace(/\bse\b/g, 'southeast').replace(/\bsw\b/g, 'southwest').replace(/[.,]/g, '').trim()
+  .split(/\s+/).map(w => ABBR[w] || w).join(' ');
+const ABBR = { n: 'north', s: 'south', e: 'east', w: 'west', rd: 'road', ave: 'avenue', av: 'avenue', st: 'street', dr: 'drive',
+  ln: 'lane', pl: 'place', ct: 'court', blvd: 'boulevard', hwy: 'highway', cir: 'circle', pkwy: 'parkway', ter: 'terrace', trl: 'trail', mt: 'mount', sr: 'highway' };
+const hasWords = (have, want) => { const h = have.split(' '); return want.split(' ').every(w => h.includes(w)); };
 
 function findSavedPlace(q) {
   const text = q.split(',')[0];
@@ -635,7 +648,7 @@ function findSavedPlace(q) {
     const [a, b] = cross.map(fullDir);
     const ix = ixList.find(x => {
       const [p, r] = x.label.split(' & ').map(fullDir);
-      return (p.includes(a) && r.includes(b)) || (p.includes(b) && r.includes(a));
+      return (hasWords(p, a) && hasWords(r, b)) || (hasWords(p, b) && hasWords(r, a));
     });
     if (ix) return ix;
   }
@@ -652,7 +665,7 @@ function findSavedPlace(q) {
 async function geocodeAddr(q) {
   const saved = findSavedPlace(q);
   if (saved) return [{ lat: saved.lat, lon: saved.lon, display_name: saved.label }];
-  const enc = encodeURIComponent(q + ', Bainbridge Island, WA');
+  const enc = encodeURIComponent(q + AREA.geocodeSuffix);
   const r = await fetch(
     `https://nominatim.openstreetmap.org/search?q=${enc}&format=json&limit=5&countrycodes=us`,
     { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(10_000) }
@@ -670,10 +683,12 @@ async function startDispatchCall() {
   const minDeg = 0.006; // ~600m minimum from station
   let dest = null;
 
+  let skips = 0;
   for (let attempt = 0; attempt < 6 && !dest; attempt++) {
     try {
       const way  = roadWays[Math.floor(Math.random() * roadWays.length)];
       const node = way.nodes[Math.floor(Math.random() * way.nodes.length)];
+      if (!inOwnArea(node) && ++skips < 2000) { attempt--; continue; }
       if (Math.hypot(node.lat - station.lat, node.lon - station.lon) < minDeg) continue;
 
       const houseNum = houseNumberNear(way.name, node);
@@ -738,7 +753,7 @@ async function startCall(destOverride) {
     // Try random intersections until we find a good route
     const minDeg = 0.006;  // ~600m minimum distance
     const pool = shuffle(ixList.filter(x =>
-      Math.hypot(x.lat - station.lat, x.lon - station.lon) > minDeg
+      Math.hypot(x.lat - station.lat, x.lon - station.lon) > minDeg && inOwnArea(x)
     ));
     for (const ix of pool.slice(0, 12)) {
       try {
@@ -1104,7 +1119,7 @@ document.getElementById('addr-go').addEventListener('click', async () => {
     const results = await geocodeAddr(addr);
     if (!results.length) {
       setLoad(false);
-      alert('Address not found. Try a street name or intersection on Bainbridge Island.');
+      alert(`Address not found. Try a house number and street, or two cross streets, in ${AREA.name}.`);
       return;
     }
     const r    = results[0];
@@ -1142,8 +1157,10 @@ document.getElementById('rmode-any').addEventListener('click', () => {
 async function init() {
   initMap();
   buildStationBtns();
+  if (!COMMON_ADDRESSES.length) document.getElementById('mode-common').style.display = 'none';
+  if (!BRUSH25_ADDRESSES.length) document.getElementById('mode-brush25').style.display = 'none';
   placeStn();
-  setLoad(true, 'Loading Bainbridge Island road data…');
+  setLoad(true, `Loading ${AREA.name} road data…`);
   try {
     const data = await loadRoadData();
     ixList    = buildIntersections(data);
