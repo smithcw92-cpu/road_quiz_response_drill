@@ -316,6 +316,7 @@
           <button class="mode-btn"        id="mode-common">Probie Book</button>
           <button class="mode-btn"        id="mode-dispatch">Dispatch</button>
           <button class="mode-btn"        id="mode-brush25">Brush 25 Locations</button>
+          <button class="mode-btn"        id="first-due" aria-pressed="false" title="Only send calls in this station's estimated first due area">☐ First Due Only</button>
         </div>
         <div id="addr-wrap" class="hidden">
           <input type="text" id="address-input" placeholder="Address or cross streets in South Kitsap…">
@@ -366,12 +367,76 @@ const COMMON_ADDRESSES = [
 // ── Brush 25 Locations ──────────────────────────────────────
 const BRUSH25_ADDRESSES = [];
 
-// Area settings. ownAreaOnly: Random and Dispatch calls stay in the station's own area
-// (the part of the map closer to it than to any other station).
-const AREA = { name: 'South Kitsap', geocodeSuffix: ', Kitsap County, WA', ownAreaOnly: true };
-const closestStation = p => STATIONS.reduce((a, s) =>
-  Math.hypot(s.lat - p.lat, (s.lon - p.lon) * 0.67) < Math.hypot(a.lat - p.lat, (a.lon - p.lon) * 0.67) ? s : a);
-const inOwnArea = p => !AREA.ownAreaOnly || closestStation(p) === station;
+// Area settings. firstDueDefault: whether First Due Only starts switched on.
+const AREA = { name: 'South Kitsap', geocodeSuffix: ', Kitsap County, WA', firstDueDefault: true };
+let firstDueOnly = AREA.firstDueDefault;
+
+// First due comes from AREA.firstDueRule if the page has one. Otherwise it is the station with the
+// shortest drive along the saved roads (an estimate, not the official district lines). dueNodes: [{ lat, lon, stn }] for every point on every road.
+let dueNodes = [];
+const dueAt = new Map();   // "lat,lon" → station
+function buildFirstDue() {
+  const { w, n, x = [] } = window.ROAD_DATA;
+  const at = id => ({ lat: n[id][0], lon: n[id][1] });
+  if (AREA.firstDueRule) {
+    const names = {};
+    for (const [name, , ids] of w) for (const id of ids) if (n[id]) (names[id] ||= []).push(name);
+    for (const id in names) {
+      const p = at(id), num = AREA.firstDueRule(p, names[id]), stn = STATIONS.find(s => s.id === num);
+      dueNodes.push({ ...p, stn });
+      dueAt.set(`${p.lat},${p.lon}`, stn);
+    }
+    return;
+  }
+  const links = new Map();
+  const link = (a, b, d) => { if (!links.has(a)) links.set(a, []); links.get(a).push([b, d]); };
+  for (const ids of [...x, ...w.map(r => r[2])]) {
+    for (let i = 1; i < ids.length; i++) {
+      const a = String(ids[i - 1]), b = String(ids[i]);
+      if (!n[a] || !n[b]) continue;
+      const d = metres(at(a), at(b));
+      link(a, b, d); link(b, a, d);
+    }
+  }
+  // Start from the road point closest to each station and spread outward, nearest first
+  const heap = [];
+  const push = item => {
+    let i = heap.push(item) - 1;
+    for (let p; i > 0 && heap[p = (i - 1) >> 1][0] > heap[i][0]; i = p) [heap[p], heap[i]] = [heap[i], heap[p]];
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0, m; ; i = m) {
+        m = i;
+        for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+      }
+    }
+    return top;
+  };
+  for (const stn of STATIONS) {
+    let best = null, bd = Infinity;
+    for (const id of links.keys()) { const d = metres(at(id), stn); if (d < bd) { bd = d; best = id; } }
+    push([bd, best, stn]);
+  }
+  const done = new Set();
+  while (heap.length) {
+    const [d, id, stn] = pop();
+    if (done.has(id)) continue;
+    done.add(id);
+    const p = at(id);
+    dueNodes.push({ ...p, stn });
+    dueAt.set(`${p.lat},${p.lon}`, stn);
+    for (const [nb, len] of links.get(id)) if (!done.has(nb)) push([d + len, nb, stn]);
+  }
+}
+// Which station is first due at a spot (off-road spots use the closest road point)
+const firstDueStation = p => dueAt.get(`${p.lat},${p.lon}`)
+  ?? dueNodes.reduce((a, q) => (metres(q, p) < metres(a, p) ? q : a)).stn;
+const inCallArea = p => !firstDueOnly || firstDueStation(p) === station;
 
 // ── State ────────────────────────────────────────────────────
 let station    = STATIONS[0];
@@ -633,6 +698,16 @@ async function geocodeAddr(q) {
   return r.json();
 }
 
+function startListCall(list) {
+  const spots = list.filter(inCallArea);
+  if (!spots.length) {
+    document.getElementById('call-label').textContent = `None of these spots are in ${station.label}'s first due area. Turn off First Due Only to use them.`;
+    document.getElementById('call-meta').textContent = '';
+    return;
+  }
+  startCall(spots[Math.floor(Math.random() * spots.length)]);
+}
+
 async function startDispatchCall() {
   if (!roadWays.length || !ixList.length) {
     document.getElementById('call-label').textContent = 'Road data not ready — try again.';
@@ -647,7 +722,7 @@ async function startDispatchCall() {
     try {
       const way  = roadWays[Math.floor(Math.random() * roadWays.length)];
       const node = way.nodes[Math.floor(Math.random() * way.nodes.length)];
-      if (!inOwnArea(node) && ++skips < 2000) { attempt--; continue; }
+      if (!inCallArea(node) && ++skips < 5000) { attempt--; continue; }
       if (Math.hypot(node.lat - station.lat, node.lon - station.lon) < minDeg) continue;
 
       const houseNum = houseNumberNear(way.name, node);
@@ -712,7 +787,7 @@ async function startCall(destOverride) {
     // Try random intersections until we find a good route
     const minDeg = 0.006;  // ~600m minimum distance
     const pool = shuffle(ixList.filter(x =>
-      Math.hypot(x.lat - station.lat, x.lon - station.lon) > minDeg && inOwnArea(x)
+      Math.hypot(x.lat - station.lat, x.lon - station.lon) > minDeg && inCallArea(x)
     ));
     for (const ix of pool.slice(0, 12)) {
       try {
@@ -1028,15 +1103,13 @@ document.getElementById('new-call-btn').addEventListener('click', () => {
       document.getElementById('call-label').textContent = 'No common addresses defined yet — add entries to COMMON_ADDRESSES in the code.';
       return;
     }
-    const pick = COMMON_ADDRESSES[Math.floor(Math.random() * COMMON_ADDRESSES.length)];
-    startCall(pick);
+    startListCall(COMMON_ADDRESSES);
   } else if (mode === 'brush25') {
     if (!BRUSH25_ADDRESSES.length) {
       document.getElementById('call-label').textContent = 'No Brush 25 locations defined yet — add entries to BRUSH25_ADDRESSES in the code.';
       return;
     }
-    const pick = BRUSH25_ADDRESSES[Math.floor(Math.random() * BRUSH25_ADDRESSES.length)];
-    startCall(pick);
+    startListCall(BRUSH25_ADDRESSES);
   } else if (mode === 'dispatch') {
     startDispatchCall();
   } else {
@@ -1098,6 +1171,16 @@ document.getElementById('address-input').addEventListener('keydown', e => {
   if (e.key === 'Enter') document.getElementById('addr-go').click();
 });
 
+function setFirstDue(on) {
+  firstDueOnly = on;
+  const b = document.getElementById('first-due');
+  b.textContent = (on ? '☑' : '☐') + ' First Due Only';
+  b.classList.toggle('active', on);
+  b.setAttribute('aria-pressed', on);
+}
+document.getElementById('first-due').addEventListener('click', () => setFirstDue(!firstDueOnly));
+setFirstDue(AREA.firstDueDefault);
+
 document.getElementById('rmode-direct').addEventListener('click', () => {
   routeMode = 'direct';
   document.getElementById('rmode-direct').classList.add('active');
@@ -1124,6 +1207,7 @@ async function init() {
     const data = await loadRoadData();
     ixList    = buildIntersections(data);
     roadWays  = buildRoadWays(data);
+    buildFirstDue();
     if (ixList.length < 5) throw new Error(`Only ${ixList.length} intersections found — check Overpass query`);
     setLoad(false);
     await startCall();
