@@ -54,6 +54,15 @@
   .choices button { flex: 1; padding: 14px 6px; border-radius: 7px; border: 2px solid; background: none; font: inherit; font-weight: 700; cursor: pointer; }
   #say-wet { border-color: #5b9bff; color: #8dbbff; } #say-dry { border-color: #f0953a; color: #ffb066; }
   .field { margin-bottom: 12px; }
+  #limit-box { margin-bottom: 16px; }
+  #limit-box label b { color: #dde1ea; }
+  #limit { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; display: block; }
+  #limit::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #3a4266; }
+  #limit::-moz-range-track { height: 6px; border-radius: 3px; background: #3a4266; }
+  #limit::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: #5b9bff; border: 3px solid #fff; }
+  #limit::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #5b9bff; border: 3px solid #fff; }
+  .ticks { display: flex; justify-content: space-between; font-size: .75rem; color: #a0a8bd; }
+  .ticks span { width: 40px; text-align: center; } .ticks span:first-child { width: 24px; } .ticks span:last-child { width: 34px; text-align: right; }
   #result .label { margin: 16px 0 0; }
   .tapping #map, .tapping .leaflet-grab { cursor: crosshair; }
   .check { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-weight: 400; font-size: .85rem; cursor: pointer; }
@@ -61,8 +70,9 @@
   @media (max-width: 760px) {
     #main { flex-direction: column; }
     #map { flex: 1 1 0; min-height: 0; }
-    #side { width: auto; flex: 0 0 48%; border-left: 0; border-top: 2px solid #2a3050; padding: 12px 14px; }
+    #side { width: auto; flex: 0 0 54%; border-left: 0; border-top: 2px solid #2a3050; padding: 12px 14px; }
     #panel-quiz .field label, #panel-quiz .row label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #limit-box { margin-bottom: 10px; }
     #panel-quiz .field { margin-bottom: 8px; } #panel-quiz .hint { margin-top: 4px; } .choices { margin-top: 10px; }
     .tabs { margin-bottom: 12px; } #q-call, #result { margin-top: 12px; }
     #notice { font-size: .75rem; padding: 5px 10px; }
@@ -80,6 +90,12 @@
       <button role="tab" id="tab-quiz" aria-selected="false">Quiz</button>
     </div>
 
+    <div id="limit-box">
+      <label for="limit">Hydranted means a hydrant within <b id="limit-text">500 ft</b></label>
+      <input type="range" id="limit" min="0" max="3" step="1" value="1">
+      <div class="ticks" aria-hidden="true"><span>300</span><span>500</span><span>700</span><span>1,000</span></div>
+    </div>
+
     <section id="panel-map">
       <label for="search">Check an address</label>
       <input id="search" type="text" autocomplete="off" placeholder="8895 Madison Ave N">
@@ -91,7 +107,7 @@
         <li><i class="d"></i><span>Tender op <span id="n-dry"></span></span></li>
       </ul>
       <p class="hint" id="map-hint">Tap the map to check the closest address.</p>
-      <p class="hint">Hydranted means a hydrant within 500 ft, measured along the road and then up to the house. This is an estimate, so addresses near a line could go either way.</p>
+      <p class="hint">Distance is measured along the road and then up to the house. This is an estimate, so addresses near a line could go either way.</p>
     </section>
 
     <section id="panel-quiz" hidden>
@@ -131,7 +147,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="hydrants-bi.js"></script>
-<script src="water-supply-bi.js"></script>
+<script src="water-supply-bi.js?v=2"></script>
 <script src="roads-bi.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -139,9 +155,10 @@ if (!window.WATER_DATA) { $('map-hint').textContent = 'The file water-supply-bi.
 if (!window.HYDRANT_DATA) { $('map-hint').textContent = 'The file hydrants-bi.js is missing from the site.'; throw new Error('hydrants-bi.js missing'); }
 
 // ── Settings ─────────────────────────────────────────────────
-const LIMIT = window.WATER_DATA.limit;   // ft by road that still counts as hydranted (set when the data is built)
-const NEAR_LINE = [400, 600];            // answers in this range are called out as close calls
-const BIG_PICTURE = [300, 1000];         // "Big picture" skips addresses between these distances
+const LIMITS = [300, 500, 700, 1000];    // slider stops, ft by road (outlines for each are in water-supply-bi.js)
+let limit = 500;
+const CLOSE_CALL = 100;                  // within this many ft of the limit is called out as a close call
+const BIG_PICTURE = [0.6, 2];            // "Big picture" only asks below 0.6x or above 2x the limit
 
 // "Where's the closest hydrant?" quiz (straight-line feet)
 const RIGHT_FT = 100;     // a tap this close to the closest hydrant is right
@@ -159,17 +176,16 @@ function stationFor(lat, street) {
 // ── Data ─────────────────────────────────────────────────────
 const { h, streets, a } = window.HYDRANT_DATA;
 const feet = (p, q) => Math.hypot((p.lat - q.lat) * 364800, (p.lon - q.lon) * 245800);
-const { ft, h: hyd, wet, dry } = window.WATER_DATA;
+const { ft, h: hyd } = window.WATER_DATA;
 const HYDRANTS  = h.map(([id, lat, lon]) => ({ id, lat, lon }));
 // ft = distance to the closest hydrant by road (null: none within a mile)
 const ADDRESSES = a.map(([num, s, lat, lon], i) => ({ num, street: streets[s], label: `${num} ${streets[s]}`, lat, lon,
-  ft: ft[i], hydrant: HYDRANTS[hyd[i]], wet: ft[i] !== null && ft[i] <= LIMIT }));
-const byStreet = {};
-for (const x of ADDRESSES) { const t = byStreet[x.street] ||= { wet: 0, all: 0 }; t.all++; if (x.wet) t.wet++; }
+  ft: ft[i], hydrant: HYDRANTS[hyd[i]], wet: false }));   // wet is set by setLimit
+let byStreet = {};
 const nearAddress = p => ADDRESSES.reduce((b, x) => feet(p, x) < feet(p, b) ? x : b);
 const showFt = n => n < 1000 ? `${Math.round(n / 10) * 10} ft` : n < 2640 ? `${(Math.round(n / 50) * 50).toLocaleString()} ft` : `${(n / 5280).toFixed(1)} mi`;
 const closest = (p, count) => HYDRANTS.map(x => ({ ...x, ft: feet(p, x) })).sort((x, y) => x.ft - y.ft).slice(0, count);
-const isClose = x => x.ft !== null && x.ft >= NEAR_LINE[0] && x.ft <= NEAR_LINE[1];
+const isClose = x => x.ft !== null && Math.abs(x.ft - limit) <= CLOSE_CALL;
 function explain(x) {
   const t = byStreet[x.street];
   const dist = x.ft === null ? 'There is no mapped hydrant within a mile by road.' : `The closest hydrant is about ${showFt(x.ft)} away by road.`;
@@ -189,7 +205,7 @@ L.tileLayer(esri('World_Light_Gray_Base'), { maxNativeZoom: 16, maxZoom: 19,
 map.createPane('zones').style.zIndex = 350;
 const zonePaint = L.canvas({ pane: 'zones' });
 const shape = (loops, color) => L.polygon([loops], { renderer: zonePaint, color, weight: 1.5, fillColor: color, fillOpacity: .28, fillRule: 'evenodd', interactive: false });
-const zones = L.layerGroup([shape(dry, '#e67e14'), shape(wet, '#1f6fe5')]).addTo(map);
+const zones = L.layerGroup().addTo(map);
 const roads = L.layerGroup().addTo(map), dots = L.layerGroup().addTo(map), marks = L.layerGroup().addTo(map);
 if (window.ROAD_DATA) for (const [name, type, ids] of ROAD_DATA.w) {
   const line = ids.map(i => ROAD_DATA.n[i]).filter(Boolean);
@@ -210,8 +226,31 @@ const ring = p => L.circleMarker([p.lat, p.lon], { radius: 13, color: '#1b8a3e',
 const fit = pts => { map.invalidateSize({ pan: false }); map.fitBounds(pts.map(p => [p.lat, p.lon]), { paddingTopLeft: [55, 40], paddingBottomRight: [40, 60], maxZoom: 17, animate: false }); };
 
 // ── Zones tab ────────────────────────────────────────────────
-$('n-wet').textContent = `(${ADDRESSES.filter(x => x.wet).length.toLocaleString()} addresses)`;
-$('n-dry').textContent = `(${ADDRESSES.filter(x => !x.wet).length.toLocaleString()} addresses)`;
+let shown = null;   // address currently looked up on the Map tab
+function setLimit(ftLimit) {
+  limit = ftLimit;
+  byStreet = {};
+  let wetCount = 0;
+  for (const x of ADDRESSES) {
+    x.wet = x.ft !== null && x.ft <= limit;
+    const t = byStreet[x.street] ||= { wet: 0, all: 0 };
+    t.all++; if (x.wet) { t.wet++; wetCount++; }
+  }
+  const { all, wet } = window.WATER_DATA;
+  zones.clearLayers();
+  // even-odd fill: everything near an address, minus the hydranted part
+  zones.addLayer(shape([...all, ...wet[limit]], '#e67e14')).addLayer(shape(wet[limit], '#1f6fe5'));
+  const text = `${limit.toLocaleString()} ft`;
+  $('limit-text').textContent = text;
+  $('limit').setAttribute('aria-valuetext', text);
+  $('n-wet').textContent = `(${wetCount.toLocaleString()} addresses)`;
+  $('n-dry').textContent = `(${(ADDRESSES.length - wetCount).toLocaleString()} addresses)`;
+}
+setLimit(limit);
+$('limit').addEventListener('input', e => {
+  setLimit(LIMITS[e.target.value]);
+  if (tab === 'quiz') startQuiz(); else if (shown) showResult(shown);
+});
 function showAnswerOnMap(x) {
   marks.clearLayers(); map.closePopup();
   mark(x, 'pin');
@@ -220,10 +259,14 @@ function showAnswerOnMap(x) {
 }
 const nearbyList = p => `<div class="label">Closest hydrants, straight line</div>
   <ol>${closest(p, 3).map(x => `<li><span>near ${nearAddress(x).label}</span><b>${showFt(x.ft)}</b></li>`).join('')}</ol>`;
-function showSpot(x) {
-  showAnswerOnMap(x);
+function showResult(x) {
+  shown = x;
   $('map-hint').hidden = true;
   $('result').innerHTML = `<div class="big place">${x.label}</div><div class="big ${x.wet ? 'wet' : 'dry'}">${x.wet ? 'Hydranted' : 'Tender op'}</div>${explain(x)}${nearbyList(x)}`;
+}
+function showSpot(x) {
+  showResult(x);
+  showAnswerOnMap(x);
   $('side').scrollTop = 0;
 }
 $('show-zones').addEventListener('change', showZones);
@@ -288,13 +331,13 @@ function buildPool() {
   const use = ADDRESSES.filter(x => !area || stationFor(x.lat, x.street) === area);
   pool = {
     all: use,
-    wet: use.filter(x => x.wet && (!big || x.ft <= BIG_PICTURE[0])),
-    dry: use.filter(x => !x.wet && (!big || x.ft === null || x.ft >= BIG_PICTURE[1])),
+    wet: use.filter(x => x.wet && (!big || x.ft <= BIG_PICTURE[0] * limit)),
+    dry: use.filter(x => !x.wet && (!big || x.ft === null || x.ft >= BIG_PICTURE[1] * limit)),
   };
 }
 function startQuiz() {
   const spot = spotQuiz();
-  $('level-box').hidden = $('pin-box').hidden = spot;
+  $('level-box').hidden = $('pin-box').hidden = $('limit-box').hidden = spot;
   buildPool(); resetScore(); showScore(); nextQuestion();
 }
 function nextQuestion() {
@@ -315,7 +358,7 @@ function nextQuestion() {
   showPin();
   document.body.classList.toggle('tapping', spot);
   $('q-addr').textContent = x.label;
-  $('q-task').textContent = spot ? 'Tap the map where you think the closest hydrant is.' : 'Is there a hydrant within 500 ft by road?';
+  $('q-task').textContent = spot ? 'Tap the map where you think the closest hydrant is.' : `Is there a hydrant within ${limit.toLocaleString()} ft by road?`;
   $('q-task').hidden = false;
   $('q-choices').hidden = spot; $('q-show').hidden = !spot;
   $('q-next').hidden = true; $('q-fb').innerHTML = ''; $('q-fb').className = '';
@@ -389,6 +432,7 @@ map.on('click', e => {
   const x = nearAddress(p);
   $('search').value = ''; $('matches').hidden = true;
   if (feet(p, x) <= 1500) { showSpot(x); return; }
+  shown = null;
   marks.clearLayers(); mark(p, 'pin');
   $('map-hint').hidden = true;
   $('result').innerHTML = `<div class="big place">No address near that spot</div>${nearbyList(p)}`;
@@ -400,8 +444,9 @@ function setTab(t) {
   for (const n of ['map', 'quiz']) { $('tab-' + n).setAttribute('aria-selected', n === t); $('panel-' + n).hidden = n !== t; }
   document.body.classList.remove('tapping');
   map.invalidateSize();
-  if (t === 'quiz') { if (score) nextQuestion(); else startQuiz(); }
-  else { q = null; marks.clearLayers(); showZones(); dots.addTo(map); $('result').innerHTML = ''; $('search').value = ''; $('map-hint').hidden = false; map.fitBounds(ISLAND, { animate: false }); }
+  $('limit-box').hidden = t === 'quiz' && spotQuiz();
+  if (t === 'quiz') startQuiz();
+  else { q = null; shown = null; marks.clearLayers(); showZones(); dots.addTo(map); $('result').innerHTML = ''; $('search').value = ''; $('map-hint').hidden = false; map.fitBounds(ISLAND, { animate: false }); }
 }
 $('tab-map').addEventListener('click', () => setTab('map'));
 $('tab-quiz').addEventListener('click', () => setTab('quiz'));
