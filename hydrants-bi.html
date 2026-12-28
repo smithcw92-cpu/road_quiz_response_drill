@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bainbridge Hydrants</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #12151c; color: #dde1ea; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  header { background: #1a1f2e; border-bottom: 2px solid #2a3050; padding: 10px 18px; flex-shrink: 0; }
+  h1 { font-size: 1.05rem; font-weight: 700; }
+  h1 a { color: #e05252; text-decoration: none; }
+  h1 span { color: #a0a8bd; font-weight: 600; }
+  #notice { background: #ffcf5c; color: #1d1a10; text-align: center; font-size: .82rem; padding: 7px 14px; line-height: 1.35; flex-shrink: 0; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #map { flex: 1; min-width: 0; background: #d4d6d8; }
+  #side { width: 330px; flex-shrink: 0; background: #1a1f2e; border-left: 2px solid #2a3050; padding: 16px; overflow-y: auto; }
+  .tabs { display: flex; background: #12151c; border: 1px solid #2a3050; border-radius: 8px; padding: 3px; margin-bottom: 18px; }
+  .tabs button { flex: 1; padding: 9px; border: 0; border-radius: 6px; background: none; color: #a0a8bd; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
+  .tabs button[aria-selected=true] { background: #333d66; color: #fff; }
+  label, .label { display: block; font-size: .8rem; font-weight: 600; color: #a0a8bd; margin-bottom: 6px; }
+  input, select { width: 100%; background: #12151c; border: 1px solid #3a4266; border-radius: 6px; color: #dde1ea; font: inherit; font-size: 16px; padding: 10px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #6ea8ff; outline-offset: 1px; }
+  #matches { list-style: none; border: 1px solid #3a4266; border-radius: 6px; margin-top: 4px; overflow: hidden; }
+  #matches button { width: 100%; text-align: left; padding: 9px 10px; background: #20273a; border: 0; border-bottom: 1px solid #2a3050; color: #dde1ea; font: inherit; font-size: .88rem; cursor: pointer; }
+  #matches button:hover { background: #2c3552; }
+  .hint { font-size: .82rem; color: #a0a8bd; line-height: 1.5; margin-top: 10px; }
+  .big { font-size: 1.15rem; font-weight: 700; line-height: 1.35; }
+  .place { color: #ffd98a; }
+  #result { margin-top: 18px; }
+  #result ol { list-style: none; margin-top: 10px; }
+  #result li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid #2a3050; font-size: .88rem; }
+  #result li b { white-space: nowrap; }
+  .primary { width: 100%; padding: 12px; margin-top: 14px; border: 0; border-radius: 7px; background: #c94343; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .plain { width: 100%; padding: 10px; margin-top: 14px; border: 1px solid #3a4266; border-radius: 7px; background: none; color: #dde1ea; font: inherit; font-size: .88rem; cursor: pointer; }
+  #q-call { margin: 18px 0 0; }
+  #q-fb { margin-top: 14px; font-size: .95rem; line-height: 1.45; }
+  #q-fb b { display: block; font-size: 1.05rem; }
+  .good b { color: #6fd08c; } .near b { color: #ffd98a; } .miss b { color: #ff9a8a; }
+  #q-score { margin-top: 18px; padding-top: 12px; border-top: 1px solid #2a3050; font-size: .85rem; color: #a0a8bd; }
+  .pin { background: #1f6fe5; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px rgba(0,0,0,.6); }
+  .guess { background: #12151c; border: 3px solid #fff; border-radius: 3px; transform-origin: center; box-shadow: 0 1px 5px rgba(0,0,0,.6); }
+  .quizzing #map, .quizzing .leaflet-grab { cursor: crosshair; }
+  @media (max-width: 760px) {
+    #main { flex-direction: column; }
+    #map { flex: 1 1 0; min-height: 0; }
+    #side { width: auto; flex: 0 0 48%; border-left: 0; border-top: 2px solid #2a3050; padding: 12px 14px; }
+    .tabs { margin-bottom: 12px; } #q-call, #result { margin-top: 12px; }
+    #notice { font-size: .75rem; padding: 5px 10px; }
+  }
+</style>
+</head>
+<body>
+<header><h1><a href="index.html">BI Roads</a> <span>/ Hydrants</span></h1></header>
+<div id="notice"><b>Unofficial study tool.</b> It may contain errors. Verify everything independently.</div>
+<div id="main">
+  <div id="map"></div>
+  <div id="side">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-map" aria-selected="true">Map</button>
+      <button role="tab" id="tab-quiz" aria-selected="false">Quiz</button>
+    </div>
+
+    <section id="panel-map">
+      <label for="search">Find the closest hydrants to an address</label>
+      <input id="search" type="text" autocomplete="off" placeholder="8895 Madison Ave N">
+      <ul id="matches" hidden></ul>
+      <p class="hint" id="map-hint">Or tap any spot on the map.</p>
+      <div id="result" aria-live="polite"></div>
+    </section>
+
+    <section id="panel-quiz" hidden>
+      <label for="area">Addresses from</label>
+      <select id="area">
+        <option value="0">Whole island</option>
+        <option value="21">Station 21 area</option>
+        <option value="22">Station 22 area</option>
+        <option value="23">Station 23 area</option>
+      </select>
+      <div id="q-call"><div class="big place" id="q-addr"></div>
+        <p class="hint" id="q-task">Tap the map where you think the closest hydrant is.</p></div>
+      <div id="q-fb" aria-live="polite"></div>
+      <button class="primary" id="q-next" hidden>Next address</button>
+      <button class="plain" id="q-show">Show me</button>
+      <div id="q-score"></div>
+    </section>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="hydrants-bi.js"></script>
+<script src="roads-bi.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+if (!window.HYDRANT_DATA) { $('map-hint').textContent = 'The file hydrants-bi.js is missing from the site.'; throw new Error('hydrants-bi.js missing'); }
+
+// ── Settings ─────────────────────────────────────────────────
+const RIGHT_FT = 100;    // a tap this close to the closest hydrant is right
+const CLOSE_FT = 250;    // this close is "close"
+const TIE_FT   = 50;     // a hydrant only this much farther than the closest also counts
+const QUIZ_MAX_FT = 1000; // quiz only asks addresses with a hydrant within this distance
+
+// Station areas: same lines as the Road Quiz and Response Drill. Named roads win.
+function stationFor(lat, street) {
+  if (/\b(Koura|Valley|Tolo) Rd\b/.test(street)) return 23;
+  if (/\b(Vincent|Bucklin Hill|Eagle Harbor)\b/.test(street)) return 22;
+  return lat > 47.652 ? 23 : lat > 47.617 ? 21 : 22;
+}
+
+// ── Data ─────────────────────────────────────────────────────
+const { h, streets, a } = window.HYDRANT_DATA;
+const feet = (p, q) => Math.hypot((p.lat - q.lat) * 364800, (p.lon - q.lon) * 245800);
+const HYDRANTS  = h.map(([id, lat, lon]) => ({ id, lat, lon }));
+const ADDRESSES = a.map(([num, s, lat, lon]) => ({ num, street: streets[s], label: `${num} ${streets[s]}`, lat, lon }));
+const closest = (p, count) => HYDRANTS.map(x => ({ ...x, ft: feet(p, x) })).sort((x, y) => x.ft - y.ft).slice(0, count);
+const nearAddress = p => ADDRESSES.reduce((b, x) => feet(p, x) < feet(p, b) ? x : b).label;
+const showFt = ft => ft < 1000 ? `${Math.round(ft / 10) * 10} ft` : ft < 2640 ? `${(Math.round(ft / 50) * 50).toLocaleString()} ft` : `${(ft / 5280).toFixed(1)} mi`;
+
+// ── Map ──────────────────────────────────────────────────────
+const ISLAND = [[47.572, -122.585], [47.72, -122.49]];
+const map = L.map('map', { preferCanvas: true });
+map.fitBounds(ISLAND);
+const esri = name => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}/MapServer/tile/{z}/{y}/{x}`;
+L.tileLayer(esri('World_Light_Gray_Base'), { maxNativeZoom: 16, maxZoom: 19,
+  attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors | Hydrants: Kitsap 911 | Addresses: Kitsap County' }).addTo(map);
+const roads = L.layerGroup().addTo(map), dots = L.layerGroup().addTo(map), marks = L.layerGroup().addTo(map);
+if (window.ROAD_DATA) for (const [name, type, ids] of ROAD_DATA.w) {
+  const line = ids.map(i => ROAD_DATA.n[i]).filter(Boolean);
+  if (line.length < 2) continue;
+  L.polyline(line, { color: '#7d8798', weight: /trunk|primary|secondary/.test(type) ? 4 : 2, opacity: .75 })
+    .bindTooltip(name, { sticky: true }).addTo(roads);
+}
+const dotStyle = () => ({ radius: map.getZoom() >= 16 ? 7 : map.getZoom() >= 14 ? 5 : 3 });
+for (const x of HYDRANTS) {
+  L.circleMarker([x.lat, x.lon], { ...dotStyle(), color: '#fff', weight: 1, fillColor: '#d32f2f', fillOpacity: 1, bubblingMouseEvents: false })
+    .bindPopup(() => `<b>Hydrant</b><br>Near ${nearAddress(x)}<br><small>County map ID ${x.id}</small>`).addTo(dots);
+}
+map.on('zoomend', () => dots.eachLayer(d => d.setStyle(dotStyle())));
+
+const mark = (p, cls) => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: cls, iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(marks);
+const lineTo = (p, q, color) => L.polyline([[p.lat, p.lon], [q.lat, q.lon]], { color, weight: 3, dashArray: '6 5', interactive: false }).addTo(marks);
+const ring = p => L.circleMarker([p.lat, p.lon], { radius: 13, color: '#1b8a3e', weight: 4, fill: false, interactive: false }).addTo(marks);
+const fit = pts => { map.invalidateSize({ pan: false }); map.fitBounds(pts.map(p => [p.lat, p.lon]), { paddingTopLeft: [55, 40], paddingBottomRight: [40, 60], maxZoom: 18 }); };
+
+// ── Map tab ──────────────────────────────────────────────────
+function showSpot(p, title) {
+  marks.clearLayers();
+  map.closePopup();
+  const near = closest(p, 3);
+  mark(p, 'pin');
+  near.forEach((x, i) => { lineTo(p, x, i ? '#6b7690' : '#1b8a3e'); });
+  ring(near[0]);
+  fit([p, ...near]);
+  $('map-hint').hidden = true;
+  $('result').innerHTML = `<div class="big place"></div>
+    <ol>${near.map((x, i) => `<li><span>${i ? '' : '<b>Closest:</b> '}near ${nearAddress(x)}</span><b>${showFt(x.ft)}</b></li>`).join('')}</ol>
+    ${near[0].ft > 1000 ? '<p class="hint"><b>No mapped hydrant within 1,000 ft.</b></p>' : ''}
+    <p class="hint">Straight-line distances. The hose lay will be longer.</p>`;
+  $('result').querySelector('.place').textContent = title;
+}
+
+// Typed addresses: any word order, long or short forms ("8895 madison avenue" finds "8895 Madison Ave N")
+const SHORT = { northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw', north: 'n', south: 's', east: 'e', west: 'w', road: 'rd', avenue: 'ave',
+  av: 'ave', street: 'st', drive: 'dr', lane: 'ln', place: 'pl', court: 'ct', circle: 'cir', boulevard: 'blvd', highway: 'hwy', terrace: 'ter', trail: 'trl', mount: 'mt' };
+const words = t => t.toLowerCase().split(',')[0].replace(/[.'#]/g, '').split(/\s+/).filter(Boolean).map(w => SHORT[w] || w);
+const streetWords = streets.map(words);
+function search(text) {
+  const m = text.trim().match(/^(\d+)\s*(.*)$/);
+  if (!m) return [];
+  const want = +m[1], typed = words(m[2]);
+  if (!typed.length) return [];
+  // every typed word must start a word of the street name
+  const find = list => {
+    const ok = streetWords.map(sw => list.every(t => sw.some(w => w.startsWith(t))));
+    return a.map((r, i) => i).filter(i => ok[a[i][1]])
+      .map(i => ({ x: ADDRESSES[i], off: Math.abs(a[i][0] - want) }))
+      .sort((p, q) => p.off - q.off).slice(0, 6);
+  };
+  let hits = find(typed);
+  if (!hits.length || hits[0].off > 100) { // maybe a wrong N/NE/etc: see if leaving it out gets closer
+    const names = typed.filter(t => !/^(ne|nw|se|sw|n|s|e|w)$/.test(t));
+    const more = names.length ? find(names) : [];
+    if (more.length && (!hits.length || more[0].off < hits[0].off)) hits = more;
+  }
+  return hits.map(r => r.x);
+}
+let found = [];
+function pick(x) {
+  $('search').value = x.label; $('matches').hidden = true; $('search').blur();
+  showSpot(x, x.label);
+}
+$('search').addEventListener('input', e => {
+  found = search(e.target.value);
+  $('matches').innerHTML = '';
+  for (const x of found) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.textContent = x.label; b.onclick = () => pick(x); li.append(b); $('matches').append(li);
+  }
+  $('matches').hidden = !found.length;
+});
+$('search').addEventListener('keydown', e => {
+  if (e.key === 'Escape') $('matches').hidden = true;
+  if (e.key !== 'Enter') return;
+  if (found.length) pick(found[0]);
+  else { $('map-hint').hidden = false; $('map-hint').textContent = 'No match. Type a house number and street, like 8895 Madison Ave N.'; }
+});
+
+// ── Quiz tab ─────────────────────────────────────────────────
+let tab = 'map', q = null, pool = [], score = { asked: 0, right: 0, close: 0 };
+function buildPool() {
+  const area = +$('area').value;
+  pool = ADDRESSES.filter(x => !area || stationFor(x.lat, x.street) === area);
+}
+function nextQuestion() {
+  let x, best;
+  do { x = pool[Math.floor(Math.random() * pool.length)]; best = closest(x, 4); } while (best[0].ft > QUIZ_MAX_FT);
+  q = { x, best, done: false };
+  marks.clearLayers(); map.closePopup(); map.removeLayer(dots);
+  mark(x, 'pin');
+  map.setView([x.lat, x.lon], map.getSize().y < 450 ? 16 : 17, { animate: false });
+  $('q-addr').textContent = x.label;
+  $('q-task').hidden = false; $('q-show').hidden = false; $('q-next').hidden = true;
+  $('q-fb').innerHTML = '';
+  $('side').scrollTop = 0;
+}
+function answer(guess) {
+  if (!q || q.done) return;
+  q.done = true; score.asked++;
+  const first = q.best[0];
+  // Two hydrants about the same distance away: either one counts
+  const target = guess ? q.best.filter(b => b.ft - first.ft <= TIE_FT).sort((m, n) => feet(guess, m) - feet(guess, n))[0] : first;
+  const where = `It's ${showFt(target.ft)} from the address, near ${nearAddress(target)}.`;
+  let cls = 'miss', head = "Here's the closest hydrant", body = where;
+  if (guess) {
+    const off = feet(guess, target), hit = closest(guess, 1)[0];
+    if (off <= RIGHT_FT) { cls = 'good'; head = 'Right!'; score.right++; body = `You were ${showFt(off)} off. ${where}`; }
+    else if (off <= CLOSE_FT) { cls = 'near'; head = `Close, ${showFt(off)} off`; score.close++; }
+    else {
+      head = `Not quite, ${showFt(off)} off`;
+      if (hit.id !== target.id && hit.ft <= RIGHT_FT) body = `There is a hydrant where you tapped, but another one is closer. ${where}`;
+    }
+    mark(guess, 'guess'); lineTo(guess, target, '#12151c');
+  }
+  dots.addTo(map); lineTo(q.x, target, '#1b8a3e'); ring(target);
+  fit(guess ? [q.x, target, guess] : [q.x, target]);
+  $('q-fb').className = cls;
+  $('q-fb').innerHTML = `<b>${head}</b>${body}`;
+  $('q-task').hidden = true; $('q-show').hidden = true; $('q-next').hidden = false;
+  $('q-next').focus({ preventScroll: true });
+  showScore();
+}
+function showScore() {
+  $('q-score').textContent = score.asked ? `${score.right} right, ${score.close} close, out of ${score.asked}` : `Right means within ${RIGHT_FT} ft.`;
+}
+$('q-next').addEventListener('click', nextQuestion);
+$('q-show').addEventListener('click', () => answer(null));
+$('area').addEventListener('change', () => { buildPool(); score = { asked: 0, right: 0, close: 0 }; showScore(); nextQuestion(); });
+
+map.on('click', e => {
+  const p = { lat: e.latlng.lat, lon: e.latlng.lng };
+  if (tab === 'quiz') answer(p);
+  else { $('search').value = ''; $('matches').hidden = true; showSpot(p, 'Spot on the map'); }
+});
+
+// ── Tabs ─────────────────────────────────────────────────────
+function setTab(t) {
+  tab = t;
+  for (const n of ['map', 'quiz']) { $('tab-' + n).setAttribute('aria-selected', n === t); $('panel-' + n).hidden = n !== t; }
+  document.body.classList.toggle('quizzing', t === 'quiz');
+  map.invalidateSize();
+  if (t === 'quiz') { if (!pool.length) buildPool(); showScore(); nextQuestion(); }
+  else { marks.clearLayers(); dots.addTo(map); $('result').innerHTML = ''; $('search').value = ''; $('map-hint').hidden = false; $('map-hint').textContent = 'Or tap any spot on the map.'; map.fitBounds(ISLAND); }
+}
+$('tab-map').addEventListener('click', () => setTab('map'));
+$('tab-quiz').addEventListener('click', () => setTab('quiz'));
+</script>
+</body>
+</html>
