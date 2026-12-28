@@ -102,12 +102,13 @@
       <ul id="matches" hidden></ul>
       <div id="result" aria-live="polite"></div>
       <label class="check"><input type="checkbox" id="show-zones" checked> Show hydranted and tender op zones</label>
+      <label class="check"><input type="checkbox" id="show-roads" checked> Color the roads too</label>
       <ul class="legend" id="legend">
         <li><i class="w"></i><span>Hydranted <span id="n-wet"></span></span></li>
         <li><i class="d"></i><span>Tender op <span id="n-dry"></span></span></li>
       </ul>
       <p class="hint" id="map-hint">Tap the map to check the closest address.</p>
-      <p class="hint">Distance is measured along the road and then up to the house. This is an estimate, so addresses near a line could go either way.</p>
+      <p class="hint">Distance is measured along the road and then up to the house. Zones show homes. Road colors show the road itself, so a road can be blue where the homes beside it are orange. This is an estimate, so anything near a line could go either way.</p>
     </section>
 
     <section id="panel-quiz" hidden>
@@ -147,7 +148,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="hydrants-bi.js"></script>
-<script src="water-supply-bi.js?v=2"></script>
+<script src="water-supply-bi.js?v=3"></script>
 <script src="roads-bi.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -206,6 +207,13 @@ map.createPane('zones').style.zIndex = 350;
 const zonePaint = L.canvas({ pane: 'zones' });
 const shape = (loops, color) => L.polygon([loops], { renderer: zonePaint, color, weight: 1.5, fillColor: color, fillOpacity: .28, fillRule: 'evenodd', interactive: false });
 const zones = L.layerGroup().addTo(map);
+// Road coloring: a wide band under each gray road line
+map.createPane('bands').style.zIndex = 360;
+const bandPaint = L.canvas({ pane: 'bands' });
+const bandWidth = () => map.getZoom() >= 16 ? 12 : map.getZoom() >= 14 ? 7 : 4;
+const band = (lines, color) => L.polyline(lines, { renderer: bandPaint, color, weight: bandWidth(), opacity: 1, lineCap: 'butt', interactive: false });
+const bands = L.layerGroup().addTo(map);
+const allRoads = window.ROAD_DATA ? ROAD_DATA.w.map(w => w[2].map(i => ROAD_DATA.n[i]).filter(Boolean)).filter(l => l.length > 1) : [];
 const roads = L.layerGroup().addTo(map), dots = L.layerGroup().addTo(map), marks = L.layerGroup().addTo(map);
 if (window.ROAD_DATA) for (const [name, type, ids] of ROAD_DATA.w) {
   const line = ids.map(i => ROAD_DATA.n[i]).filter(Boolean);
@@ -218,7 +226,7 @@ for (const x of HYDRANTS) {
   L.circleMarker([x.lat, x.lon], { ...dotStyle(), color: '#fff', weight: 1, fillColor: '#d32f2f', fillOpacity: 1, bubblingMouseEvents: false })
     .bindPopup(() => `<b>Hydrant</b><br>Near ${nearAddress(x).label}<br><small>County map ID ${x.id}</small>`).addTo(dots);
 }
-map.on('zoomend', () => dots.eachLayer(d => d.setStyle(dotStyle())));
+map.on('zoomend', () => { dots.eachLayer(d => d.setStyle(dotStyle())); bands.eachLayer(b => b.setStyle({ weight: bandWidth() })); });
 
 const mark = (p, cls) => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: cls, iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(marks);
 const lineTo = (p, q, color) => L.polyline([[p.lat, p.lon], [q.lat, q.lon]], { color, weight: 3, dashArray: '6 5', interactive: false }).addTo(marks);
@@ -236,10 +244,12 @@ function setLimit(ftLimit) {
     const t = byStreet[x.street] ||= { wet: 0, all: 0 };
     t.all++; if (x.wet) { t.wet++; wetCount++; }
   }
-  const { all, wet } = window.WATER_DATA;
+  const { all, wet, road } = window.WATER_DATA;
   zones.clearLayers();
   // even-odd fill: everything near an address, minus the hydranted part
   zones.addLayer(shape([...all, ...wet[limit]], '#e67e14')).addLayer(shape(wet[limit], '#1f6fe5'));
+  bands.clearLayers();
+  bands.addLayer(band(allRoads, '#f0953a')).addLayer(band(road[limit], '#4a8df0'));
   const text = `${limit.toLocaleString()} ft`;
   $('limit-text').textContent = text;
   $('limit').setAttribute('aria-valuetext', text);
@@ -270,10 +280,13 @@ function showSpot(x) {
   $('side').scrollTop = 0;
 }
 $('show-zones').addEventListener('change', showZones);
+$('show-roads').addEventListener('change', showZones);
+function hideZones() { map.removeLayer(zones); map.removeLayer(bands); }
 function showZones() {
-  const on = $('show-zones').checked;
-  $('legend').hidden = !on;
-  if (on) zones.addTo(map); else map.removeLayer(zones);
+  hideZones();
+  if ($('show-zones').checked) zones.addTo(map);
+  if ($('show-roads').checked) bands.addTo(map);
+  $('legend').hidden = !$('show-zones').checked && !$('show-roads').checked;
 }
 
 // Typed addresses: any word order, long or short forms ("8895 madison avenue" finds "8895 Madison Ave N")
@@ -351,7 +364,7 @@ function nextQuestion() {
   } while ((spot && best[0].ft > SPOT_MAX_FT) || (last.includes(x.street) && ++tries < 30));
   last = [x.street, ...last].slice(0, 8);
   q = { x, best, spot, done: false };
-  marks.clearLayers(); map.closePopup(); map.removeLayer(dots); map.removeLayer(zones);
+  marks.clearLayers(); map.closePopup(); map.removeLayer(dots); hideZones();
   map.invalidateSize({ pan: false });
   if (spot) map.setView([x.lat, x.lon], map.getSize().y < 450 ? 16 : 17, { animate: false });
   else map.fitBounds(ISLAND, { animate: false });
@@ -387,6 +400,7 @@ function answerZone(saidWet) {
   const head = right ? (x.wet ? "Right, it's hydranted" : "Right, it's a tender op")
     : x.wet ? "No, it's hydranted. Watch for the hydrant on the way in." : "No, it's a tender op from the start.";
   zones.addTo(map);
+  if ($('show-roads').checked) bands.addTo(map);
   finish(right ? 'good' : 'miss', `<b>${head}</b>${explain(x)}`);
   showAnswerOnMap(x);
 }
