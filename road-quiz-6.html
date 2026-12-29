@@ -324,6 +324,17 @@ const ROAD_NAME_ALIASES = {
   'NW Fletcher Bay Road': 'Fletcher Bay Road', 'Northwest Fletcher Bay Road': 'Fletcher Bay Road',
   'Manitou Beach Drive NE': 'Manitou Beach Drive', 'Manitou Beach Drive Northeast': 'Manitou Beach Drive',
   'NE Manitou Beach Drive': 'Manitou Beach Drive', 'Northeast Manitou Beach Drive': 'Manitou Beach Drive',
+  // Same road, written two ways in the map data
+  'Northeast Toe Jam Hill Road': 'Toe Jam Hill Road Northeast',
+  'High School Road Northeast': 'Northeast High School Road',
+  'Blakely Heights Drive Northeast': 'Northeast Blakely Heights Drive',
+  'Spargur Loop Road Northeast': 'Northeast Spargur Loop Road',
+  'Hildebrand Lane': 'Hildebrand Lane Northeast',
+  'Bromley Place': 'Bromley Place Northwest',
+  'Harbor Place': 'Harbor Place Northeast',
+  'Blue Heron Lane': 'Blue Heron Lane Northeast',
+  'Rose Loop': 'Rose Loop Northeast',
+  'Weaver Road': 'Weaver Road Northwest',
 };
 // Roads never treated as arterials, and roads always treated as arterials.
 const ARTERIAL_EXCLUDE = new Set(['Ferry Terminal']);
@@ -930,7 +941,10 @@ function normalise(s) {
     .replace(/\bne\b/g, 'northeast').replace(/\bnw\b/g, 'northwest').replace(/\bse\b/g, 'southeast').replace(/\bsw\b/g, 'southwest')
     .replace(/\s+/g, ' ');
 }
-function accepted(input, correct) {
+// Every spelling of a road in the map data, so either one is accepted as an answer
+const spellings = name => [name, ...Object.keys(ROAD_NAME_ALIASES).filter(k => ROAD_NAME_ALIASES[k] === name)];
+const accepted = (input, name) => spellings(name).some(n => matchesName(input, n));
+function matchesName(input, correct) {
   const u = normalise(input), c = normalise(correct);
   if (u === c) return true;
   const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
